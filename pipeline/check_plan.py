@@ -76,6 +76,11 @@ for sec in plan["structure"]:
     for c in labels:
         if c["lower_third"].strip().lower() not in notes:
             errs.append(f"{name}: place label \"{c['lower_third']}\" is not a name from the trip notes")
+    vert = [c for c in cl if (ana.get(c["file"]) or {}).get("orientation") == "portrait"]
+    if vert and sec.get("montage"):
+        errs.append(f"montage: vertical clip {vert[0]['file']} (vertical clips never go in the montage)")
+    elif cl and not sec.get("montage") and cl[0] in vert:
+        errs.append(f"{name}: opens on vertical clip {cl[0]['file']} (open on a landscape shot)")
     if style["shot_order"] and not sec.get("montage") and cl and shot_type(cl[0]) in TIGHT:
         warns.append(f"{name}: opens on a {shot_type(cl[0])} (wide → medium → tight reads better)")
 

@@ -8,6 +8,10 @@ Turning a trip's raw recordings and one music track into a finished, story-shape
 One source recording in the footage folder. Clips are only ever read, never changed.
 _Avoid_: shot, file, video (when meaning the source)
 
+**Vertical Clip**:
+A Clip filmed upright on a phone. It plays full-height in the middle of the frame over an enlarged, blurred copy of itself, and is never used in the Montage or to open a Section.
+_Avoid_: portrait clip, phone clip
+
 **Cut**:
 A time range of one Clip, placed on the vlog's timeline. One Clip can supply several Cuts.
 _Avoid_: clip (when meaning a placed range), shot, segment

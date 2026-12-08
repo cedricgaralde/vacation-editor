@@ -143,8 +143,8 @@ def main():
         reasons = []
         if dur < 1.5:
             reasons.append("too short")
-        if m["orientation"] == "portrait":
-            reasons.append("portrait (skill: skip vertical in landscape edit)")
+        if m["orientation"] == "portrait" and os.environ.get("VLOG_SKIP_VERTICAL") == "1":
+            reasons.append("vertical (--skip-vertical)")
         if frames and max(f.get("quality", 3) for f in frames) <= 1:
             reasons.append("vision: unusable quality")
 

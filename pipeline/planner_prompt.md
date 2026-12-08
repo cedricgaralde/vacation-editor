@@ -26,6 +26,7 @@ Context: {{CONTEXT}}
    - Never use a hard `skip` zone (shaky start/end, recording cue). Never use a `repeat` zone's speech (it's the flubbed take).
    - Avoid frames with quality ≤ 2.
    - Don't show the same moment twice. When two clips cover the same scene, keep the better one.
+   - Clips marked **VERTICAL** (filmed upright on a phone) play centred over a blurred copy of themselves. Use them for people, food and details; never in the montage, and never as a section's opening shot. When a landscape clip covers the same moment, prefer it.
 5. **Speech:** a cut containing speech must start ≥ 0.1 s before the sentence and end ≥ 0.2 s after it. Never cut mid-sentence. Fill `subtitle` with the transcript text inside the cut. Only use speech that adds something (a reaction, a laugh, a key line); otherwise use the clip as b-roll.
 6. **Sections:** {{SECTIONS}} sections. Each `section` is an English title, `"Place or Theme — short subtitle"` {{SECTION_TEXT}} The montage section is `"Highlights — <trip tagline>"`. 2–9 cuts per section (the montage: {{MONTAGE_COUNT}}).
 7. A **clip** is a source file; a **cut** is a time range of one clip placed in the video. You may take several cuts from one clip (different time ranges). Not every clip needs to be used.

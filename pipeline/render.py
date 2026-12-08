@@ -147,7 +147,20 @@ def timeline_of(c):
     return float(max(1, round(sec * FPS)) / FPS)
 
 
-def render_cut(i, c, seg_dir, overlays=()):
+def vertical_clips():
+    """clips filmed upright (after the phone's rotation flag)"""
+    p = ROOT / "analysis" / f"clip_analysis_{os.environ.get('VLOG_VISION', 'claude')}.json"
+    return {c["filename"] for c in json.loads(p.read_text()) if c.get("orientation") == "portrait"} if p.exists() else set()
+
+
+# a vertical clip plays full-height in the middle, over an enlarged, blurred, slightly dimmed copy of itself
+VERTICAL_FILL = (f"split[fg][bg];[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
+                 f"boxblur=40:3,eq=brightness=-0.07:saturation=0.85[bgb];"
+                 f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease[fgs];"
+                 f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2:format=yuv420p10,")
+
+
+def render_cut(i, c, seg_dir, overlays=(), vertical=False):
     src = FOOTAGE / c["file"]
     dur = float(c["end"]) - float(c["start"])
     speed = float(c.get("speed", 1.0))
@@ -172,6 +185,8 @@ def render_cut(i, c, seg_dir, overlays=()):
     cmd = ["ffmpeg", "-y", "-v", "error", "-hwaccel", "cuda", "-ss", f"{c['start']:.3f}", "-i", str(src)]
     for png, st, d in overlays:
         cmd += ["-loop", "1", "-t", f"{d:.3f}", "-i", str(png)]
+    if vertical:
+        vf = VERTICAL_FILL + vf
     if c.get("ramp"):    # speed ramp: eased constant-speed steps, joined back into one shot
         segs = c["ramp"]
         fc = f"[0:v:0]split={len(segs)}" + "".join(f"[s{k}]" for k in range(len(segs))) + ";"
@@ -292,13 +307,14 @@ def main():
     tdir = seg_dir / "text"
     tdir.mkdir()
     texts = text_overlays(plan, tdir)
+    vert = vertical_clips()
 
     vids, pieces, total = [], [], 0.0
     for i, c in jobs:
-        v, a, d, lead, trail = render_cut(i, c, seg_dir, texts.get(i, ()))
+        v, a, d, lead, trail = render_cut(i, c, seg_dir, texts.get(i, ()), c["file"] in vert)
         vids.append(v); pieces.append((a, d, lead, trail)); total += d
         extra = "".join([" ramp" if c.get("ramp") else "", f" J{lead:.1f}" if lead else "", f" L{trail:.1f}" if trail else "",
-                         " +text" if texts.get(i) else ""])
+                         " +text" if texts.get(i) else "", " vertical" if c["file"] in vert else ""])
         print(f"  cut {i+1}/{len(jobs)} {c['file'][-28:]} {c['start']:.1f}-{c['end']:.1f} ({d:.2f}s){extra}", flush=True)
 
     (seg_dir / "concat.txt").write_text("".join(f"file '{v.name}'\n" for v in vids))

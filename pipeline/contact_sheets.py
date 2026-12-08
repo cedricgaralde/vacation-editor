@@ -17,7 +17,7 @@ for d in sorted(RAW.iterdir()):
     if not mp.exists():
         continue
     m = json.loads(mp.read_text())
-    if not m.get("frames") or m["duration"] < 1.5 or m.get("orientation") == "portrait":
+    if not m.get("frames") or m["duration"] < 1.5 or (m.get("orientation") == "portrait" and os.environ.get("VLOG_SKIP_VERTICAL") == "1"):
         continue
     frames = m["frames"]
     sheets = []

@@ -38,6 +38,7 @@ The style's taste is written in `pipeline/styles/NAME/brief.md` (what the planne
 | `--notes FILE` | trip facts for the AI (place names especially; without them it guesses from signage) |
 | `--music FILE` | music file to use (default: first audio file in footage/; none → natural sound only) |
 | `--style cinematic\|classic` | editing style (default cinematic). A run remembers its style: switching needs `--replan` |
+| `--skip-vertical` | leave out clips filmed upright on a phone (default: use them, centred over a blurred copy of themselves; never in the montage or as a section's first shot) |
 | `--chapter-cards` | show each section's name on screen as it begins (off by default; works with either style) |
 | `--look teal\|film\|clean\|none` | colour look (default: the style's — film for cinematic, teal for classic) |
 | `--no-beat` | don't lock cuts to the music's beat (the planner's own timing) |

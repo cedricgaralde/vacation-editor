@@ -31,7 +31,8 @@ for c in clips:
     n += 1
     tot += c["duration"]
     when = clip_when(c)
-    lines.append(f"━━━ {c['filename']} | {when} | {c['duration']:.1f}s | {c['resolution']} ━━━")
+    vert = " | VERTICAL (plays centred, blurred sides)" if c.get("orientation") == "portrait" else ""
+    lines.append(f"━━━ {c['filename']} | {when} | {c['duration']:.1f}s | {c['resolution']}{vert} ━━━")
     if c.get("summary"):
         lines.append(f"  [summary] {c['summary']}  (location: {c.get('location_guess') or 'unknown'})")
     for v in c["visual"]:

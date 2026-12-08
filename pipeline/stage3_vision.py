@@ -55,7 +55,7 @@ def process(d):
         return d.name, "cached"
     meta = json.loads((d / "meta.json").read_text())
     frames = meta.get("frames", [])
-    if not frames or meta["duration"] < 1.5 or meta.get("orientation") == "portrait":
+    if not frames or meta["duration"] < 1.5 or (meta.get("orientation") == "portrait" and os.environ.get("VLOG_SKIP_VERTICAL") == "1"):
         return d.name, "skipped"
     result = {"frames": [], "summary": "", "location_guess": ""}
     for k in range(0, len(frames), MAX_IMGS):

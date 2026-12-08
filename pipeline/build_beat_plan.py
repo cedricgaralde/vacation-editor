@@ -105,7 +105,7 @@ if len(mont_sec["clips"]) > MONTAGE_MAX:
 used = [(c["file"], (float(c["start"]) + float(c["end"])) / 2) for c in mont_sec["clips"]]   # montage moments
 cands = []
 for f, a in ana.items():
-    if a["preprocessing"]["exclude"]:
+    if a["preprocessing"]["exclude"] or a.get("orientation") == "portrait":   # no vertical clips in the montage
         continue
     for fr in vision_frames(f):
         if fr.get("quality", 0) >= 3 and fr.get("highlight", 0) >= 3:
