@@ -23,7 +23,7 @@ Every vlog gets:
 | opening montage | 5–8 shots of ~1.5 s | 7–10 shots of ~1 s |
 | pacing | scenery/food/buildings breathe 2.5–4 s, talking kept tight, ~3.3 s average | 3–4 s average, long and short alternating |
 | structure | itinerary chapters, each opening wide → medium → tight | three acts, chronological |
-| on-screen text | a chapter card per section, at most one place label per section (names from your notes only) | none |
+| on-screen text | at most one place label per section (names from your notes only) | none |
 | sound | J-cuts into each new section, L-cuts letting a line finish over b-roll | straight cuts |
 | movement | speed ramps (1× → up to 4× → 1×) on travel shots, music only | none |
 | look | film | teal & orange |
@@ -38,6 +38,7 @@ The style's taste is written in `pipeline/styles/NAME/brief.md` (what the planne
 | `--notes FILE` | trip facts for the AI (place names especially; without them it guesses from signage) |
 | `--music FILE` | music file to use (default: first audio file in footage/; none → natural sound only) |
 | `--style cinematic\|classic` | editing style (default cinematic). A run remembers its style: switching needs `--replan` |
+| `--chapter-cards` | show each section's name on screen as it begins (off by default; works with either style) |
 | `--look teal\|film\|clean\|none` | colour look (default: the style's — film for cinematic, teal for classic) |
 | `--no-beat` | don't lock cuts to the music's beat (the planner's own timing) |
 | `--length "3:00–4:00"` | target length (default 4–5 min, shorter when there's little footage) |

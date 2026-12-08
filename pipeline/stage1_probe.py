@@ -30,7 +30,13 @@ def probe(f):
     if not v or "duration" not in d.get("format", {}):
         return None
     w, h = int(v["width"]), int(v["height"])
+    # phones store vertical video as landscape pixels plus a rotation flag: the picture plays as it is shown
+    rot = next((int(float(sd.get("rotation", 0))) for sd in v.get("side_data_list", []) if "rotation" in sd),
+               int(float(v.get("tags", {}).get("rotate", 0))))
+    if abs(rot) % 180 == 90:
+        w, h = h, w
     return {
+        "rotation": rot,
         "filename": clipnames.name(f, FOOTAGE),
         "duration": round(float(d["format"]["duration"]), 3),
         "width": w, "height": h,
@@ -56,7 +62,13 @@ def process(f):
     d = OUT / clipnames.raw_name(clipnames.name(f, FOOTAGE))
     meta_path = d / "meta.json"
     if meta_path.exists():
-        return json.loads(meta_path.read_text())
+        m = json.loads(meta_path.read_text())
+        if "rotation" not in m and not m.get("broken"):      # cached before rotation was read: re-check shape
+            p = probe(f)
+            if p:
+                m.update({k: p[k] for k in ("rotation", "width", "height", "resolution", "orientation")})
+                meta_path.write_text(json.dumps(m, ensure_ascii=False))
+        return m
     m = probe(f)
     if m is None:
         return {"filename": clipnames.name(f, FOOTAGE), "broken": True}

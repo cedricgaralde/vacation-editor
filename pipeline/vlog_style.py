@@ -19,6 +19,8 @@ def load(name=None):
     s = json.loads((d / "style.json").read_text())
     s["name"] = name
     s["brief"] = (d / "brief.md").read_text().strip() if (d / "brief.md").exists() else ""
+    if os.environ.get("VLOG_CHAPTER_CARDS") == "1":       # --chapter-cards: on top of any style
+        s["chapter_cards"] = True
     return s
 
 

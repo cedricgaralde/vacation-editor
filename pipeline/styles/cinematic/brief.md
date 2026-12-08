@@ -5,4 +5,4 @@ Clean, atmospheric lifestyle travel storytelling with a rhythmic pulse: long iti
 - **Breathing room vs momentum.** Scenery, buildings and food get time; talking stays tight.
 - **Shot hierarchy.** Within a section, sequence wide (establish) → medium (people, action) → tight (texture, detail), e.g. villa exterior → walking onto the terrace → coffee being poured.
 - **Motivated movement only.** No decorative effects. Movement between places (driving, walking down stairs, a drone moving forward) can be a speed ramp.
-- **Minimal text.** Each section's name appears on screen as a short chapter card; at most one small place label per section. Nothing else is written on screen.
+- **Minimal text.** At most one small place label per section; nothing else is written on screen.

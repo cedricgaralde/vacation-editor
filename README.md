@@ -6,8 +6,8 @@ One-command travel-vlog editor: drop clips (and a music track) into `footage/`, 
 ./make_vlog.sh --notes notes.txt
 ```
 
-and get a finished, beat-cut, colour-graded `final.mp4`, in the `cinematic` style (chapter cards, J/L-cuts,
-speed ramps) or the `classic` one (`--style classic`). See [pipeline/README.md](pipeline/README.md) for options,
+and get a finished, beat-cut, colour-graded `final.mp4`, in the `cinematic` style (J/L-cuts, speed ramps;
+chapter cards with `--chapter-cards`) or the `classic` one (`--style classic`). See [pipeline/README.md](pipeline/README.md) for options,
 requirements and how it works.
 
 Setup:

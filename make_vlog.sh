@@ -15,6 +15,7 @@
 #   --music FILE      background music (default: the first .mp3/.m4a/.wav/.flac in footage/; none → no music)
 #   --style NAME      editing recipe from pipeline/styles/: cinematic (default) | classic
 #                     A run remembers its style; changing it needs --replan.
+#   --chapter-cards   show each section's name on screen as it begins (off by default, any style)
 #   --look NAME       teal | film | clean | none (default: the style's; cinematic → film, classic → teal)
 #   --no-beat         classic edit (3–4 s cuts) instead of cutting on the music's beats
 #   --length "A–B"    target length, e.g. "3:00–4:00" (default: 4–5 min, shorter for little footage)
@@ -30,7 +31,7 @@ PY="$PROJECT/.venv/bin/python"
 SKILL="$PROJECT/ai-video-editing-skill/scripts"
 
 RUN_NAME="$(date +%Y%m%d-%H%M)"; NOTES=""; MUSIC=""; LOOK=""; STYLE="cinematic"; BEAT=1; LENGTH=""; VISION="claude"
-REVIEW=0; REPLAN=0
+REVIEW=0; REPLAN=0; CARDS=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --footage) FOOTAGE="$(realpath "$2")"; shift 2;;
@@ -39,6 +40,7 @@ while [ $# -gt 0 ]; do
     --music) MUSIC="$(realpath "$2")"; shift 2;;
     --look) LOOK="$2"; shift 2;;
     --style) STYLE="$2"; shift 2;;
+    --chapter-cards) CARDS=1; shift;;
     --no-beat) BEAT=0; shift;;
     --length) LENGTH="$2"; shift 2;;
     --vision) VISION="$2"; shift 2;;
@@ -67,7 +69,7 @@ if [ -n "$RUN_STYLE" ] && [ "$RUN_STYLE" != "$STYLE" ] && [ $REPLAN = 0 ]; then
   echo "use --style $RUN_STYLE to keep its edit plan, or add --replan to plan it again as $STYLE"; exit 1
 fi
 printf '%s\n' "$STYLE" > "$RUN/style"
-export VLOG_RUN="$RUN" VLOG_FOOTAGE="$FOOTAGE" VLOG_VISION="$VISION" VLOG_STYLE="$STYLE"
+export VLOG_RUN="$RUN" VLOG_FOOTAGE="$FOOTAGE" VLOG_VISION="$VISION" VLOG_STYLE="$STYLE" VLOG_CHAPTER_CARDS="$CARDS"
 export VLOG_NOTES_TEXT=""
 [ -n "$NOTES" ] && VLOG_NOTES_TEXT="$(cat "$NOTES")"
 LOG="$RUN/make_vlog.log"
@@ -87,7 +89,7 @@ if [ -z "$MUSIC" ]; then
   MUSIC="$(find "$FOOTAGE" -maxdepth 1 -xtype f \( -iname '*.mp3' -o -iname '*.m4a' -o -iname '*.wav' -o -iname '*.flac' \) | sort | head -1)"
 fi
 echo "run: $RUN"
-echo "footage: $NVID clips | style: $STYLE | music: ${MUSIC:-none} | look: $LOOK | beat cut: $([ $BEAT = 1 ] && [ -n "$MUSIC" ] && echo yes || echo no) | vision: $VISION"
+echo "footage: $NVID clips | style: $STYLE$([ $CARDS = 1 ] && echo ' + chapter cards') | music: ${MUSIC:-none} | look: $LOOK | beat cut: $([ $BEAT = 1 ] && [ -n "$MUSIC" ] && echo yes || echo no) | vision: $VISION"
 [ -n "$NOTES" ] && echo "notes: $NOTES"
 
 # ---------- 1. analysis ----------

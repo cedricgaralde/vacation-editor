@@ -33,7 +33,7 @@ A named group of Cuts covering one place or theme. Each Section belongs to exact
 _Avoid_: scene, chapter, act
 
 **Chapter Card**:
-The on-screen title of a Section, shown as the Section begins. It is what viewers see as a "chapter".
+The on-screen title of a Section, shown as the Section begins. It is what viewers see as a "chapter". Off unless asked for, in any Style.
 _Avoid_: title card, section card
 
 **Lower Third**:
@@ -61,7 +61,7 @@ A named editing recipe for a whole vlog: pacing, Montage size, on-screen text, t
 _Avoid_: preset, template, mode, look
 
 **Cinematic**:
-The default Style: atmospheric, itinerary-led storytelling with Chapter Cards, sound that leads and trails across cuts, and the film Look.
+The default Style: atmospheric, itinerary-led storytelling with sound that leads and trails across cuts, speed ramps, and the film Look.
 
 **Classic**:
 The original Style: fast beat-cut Montage of 7–10 Cuts, no on-screen text, and the teal Look.
