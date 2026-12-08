@@ -21,6 +21,7 @@ itself when something is queued and exits when the queue is empty.
   engine.py runs create --trip ID [--style S] [--look L] [--length "3:00–4:00"] [--no-beat]
                         [--chapter-cards] [--skip-vertical] [--no-review] [--name N]
   engine.py runs show ID
+  engine.py runs review ID                        (the edit plan with thumbnails, for the review screen)
   engine.py runs render ID | replan ID | retry ID | cancel ID | remove ID
   engine.py runs watch ID                         (streams progress as JSON lines until the Run stops)
   engine.py worker                                (the queue; started automatically)
@@ -332,6 +333,69 @@ def runs_remove(a):
     return {"removed": r["id"]}
 
 
+def runs_review(a):
+    """the edit plan as the review screen shows it: sections and cuts with thumbnails, timing, sound and text.
+    Timing is the plan's own; the beat grid moves cut edges by a fraction of a second when rendering."""
+    import hashlib
+    from concurrent.futures import ThreadPoolExecutor
+    r = load_run(a.id)
+    t = load_trip(r["trip"])
+    rd = runs_dir() / r["id"]
+    plan = rd / "edit_plan.json"
+    if not plan.exists():
+        raise Fail("this run has no edit plan yet")
+    o = r["options"]
+    rev = rd / "output" / "review"
+    (rev / "thumbs").mkdir(parents=True, exist_ok=True)
+    env = dict(os.environ, VLOG_RUN=str(rd), VLOG_FOOTAGE=t["folder"], VLOG_VISION="claude", VLOG_STYLE=o["style"],
+               VLOG_CHAPTER_CARDS="1" if o["chapter_cards"] else "0", VLOG_NOTES_TEXT=t["notes"])
+    styled = rev / "plan_styled.json"
+    p = subprocess.run([sys.executable, "-I", str(PIPE / "apply_style.py"), str(plan), str(styled)],
+                       env=env, capture_output=True, text=True)
+    if p.returncode:
+        raise Fail("couldn't prepare the review: " + (p.stderr or p.stdout)[-400:])
+    d = _read(styled)
+    ana_f = rd / "analysis" / "clip_analysis_claude.json"
+    vertical = {c["filename"] for c in _read(ana_f) if c.get("orientation") == "portrait"} if ana_f.exists() else set()
+
+    def thumb(c):
+        """a 320×180 frame from the middle of the cut (vertical clips padded), cached by file and time"""
+        mid = (float(c["start"]) + float(c["end"])) / 2
+        key = hashlib.sha1(f"{c['file']}@{mid:.2f}".encode()).hexdigest()[:16]
+        out = rev / "thumbs" / f"{key}.jpg"
+        if not out.exists():
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", f"{mid:.2f}", "-i", str(Path(t["folder"]) / c["file"]),
+                            "-frames:v", "1", "-vf", "scale=320:180:force_original_aspect_ratio=decrease,"
+                            "pad=320:180:(ow-iw)/2:(oh-ih)/2:color=0x1b1e24", "-q:v", "4", str(out)], capture_output=True)
+        return str(out) if out.exists() else ""
+
+    cuts = [c for sec in d["structure"] for c in sec["clips"]]
+    with ThreadPoolExecutor(6) as ex:
+        thumbs = list(ex.map(thumb, cuts))
+    sections, n, total = [], 0, 0.0
+    for sec in d["structure"]:
+        items, dur = [], 0.0
+        for k, c in enumerate(sec["clips"]):
+            seconds = vlog_style.timeline_seconds(c)
+            first = k == 0
+            items.append({
+                "n": n + 1, "file": c["file"], "start": round(float(c["start"]), 2), "end": round(float(c["end"]), 2),
+                "seconds": round(seconds, 2), "note": c.get("note", ""), "speech": c.get("subtitle", "") if c.get("audio") == "speech" else "",
+                "audio": c.get("audio", "ambient"), "role": c.get("role", ""), "vertical": c["file"] in vertical,
+                "ramp": bool(c.get("ramp")), "ramp_source": round(float(c["end"]) - float(c["start"]), 1) if c.get("ramp") else 0,
+                "j_lead": c.get("audio_lead", 0), "l_trail": c.get("audio_trail", 0),
+                "lower_third": c.get("lower_third", ""), "chapter_card": sec["section"] if first and sec.get("chapter_card") else "",
+                "thumb": thumbs[n]})
+            dur += seconds; n += 1
+        sections.append({"name": sec["section"], "montage": bool(sec.get("montage")), "chapter_card": bool(sec.get("chapter_card")),
+                         "seconds": round(dur, 1), "cuts": items})
+        total += dur
+    body = [c["seconds"] for s_ in sections if not s_["montage"] for c in s_["cuts"]]
+    return {"run": r["id"], "state": r["state"], "title": d.get("title", ""), "notes": d.get("editing_notes", ""),
+            "style": o["style"], "seconds": round(total, 1), "cuts": n, "sections": sections,
+            "avg_cut": round(sum(body) / len(body), 2) if body else 0}
+
+
 def runs_watch(a):
     """stream progress.jsonl as it grows; stop once the Run is no longer queued/running"""
     f = runs_dir() / a.id / "progress.jsonl"
@@ -573,7 +637,7 @@ def main():
         x.add_argument(f, action="store_true")
     x.set_defaults(fn=runs_create)
     for name, fn in (("show", lambda a: run_summary(load_run(a.id))), ("render", runs_render),
-                     ("replan", runs_replan), ("retry", runs_retry), ("cancel", runs_cancel), ("remove", runs_remove), ("watch", runs_watch)):
+                     ("replan", runs_replan), ("retry", runs_retry), ("review", runs_review), ("cancel", runs_cancel), ("remove", runs_remove), ("watch", runs_watch)):
         x = ru.add_parser(name); x.add_argument("id"); x.set_defaults(fn=fn)
     sub.add_parser("worker").set_defaults(fn=worker)
     x = sub.add_parser("_execute"); x.add_argument("id"); x.set_defaults(fn=execute)

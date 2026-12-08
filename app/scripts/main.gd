@@ -37,6 +37,8 @@ var music_dialog: FileDialog
 var nv := {}          # new-vlog dialog controls
 var st := {}          # settings dialog controls
 var _folder_purpose := ""
+var review: ReviewView
+var review_run := ""
 
 
 func _ready() -> void:
@@ -134,6 +136,18 @@ func _build() -> void:
 	detail.visible = false
 	right.add_child(detail)
 	_build_detail()
+	review = ReviewView.new()
+	review.visible = false
+	add_child(review)
+	review.back.connect(func() -> void: review.visible = false)
+	review.render.connect(func() -> void:
+		_act("render", review_run)
+		review.visible = false)
+	review.replan.connect(func() -> void:
+		_confirm("Make a new plan for this vlog? Claude plans the edit again from the same analysis (the footage isn't looked at again). If you changed the plan by hand, your version is kept as a backup.",
+			func() -> void:
+				_act("replan", review_run)
+				review.visible = false))
 	_build_dialogs()
 
 
@@ -460,19 +474,30 @@ func _run_card(r: Dictionary) -> Control:
 			acts.add_child(_button("Cancel", _act.bind("cancel", id)))
 		"review":
 			acts.add_child(_button("Render", _act.bind("render", id), true))
+			acts.add_child(_button("Review the plan", _open_review.bind(id, r.name)))
 			acts.add_child(_button("Make a new plan", _act.bind("replan", id)))
-			var rv := _button("Review the plan", func() -> void: pass)
-			rv.disabled = true
-			rv.tooltip_text = "The review screen comes in the next version."
-			acts.add_child(rv)
 		"done":
 			acts.add_child(_button("Play", func() -> void: OS.shell_open(r.output), true))
 			acts.add_child(_button("Show in folder", func() -> void: OS.shell_show_in_file_manager(r.output)))
+			acts.add_child(_button("Review the plan", _open_review.bind(id, r.name)))
 			acts.add_child(_button("Make a new plan", _act.bind("replan", id)))
 		"failed", "cancelled":
 			acts.add_child(_button("Try again", _act.bind("retry", id), true))
 			acts.add_child(_button("Remove", _act.bind("remove", id)))
 	return card
+
+
+func _open_review(id: String, run_name: String) -> void:
+	review_run = id
+	review.loading(run_name)
+	review.visible = true
+	eng.run(PackedStringArray(["runs", "review", id]), func(r: Dictionary) -> void:
+		if review_run != id or not review.visible:
+			return
+		if r.ok:
+			review.show_plan(r.data)
+		else:
+			review.failed(str(r.error)))
 
 
 func _act(what: String, id: String) -> void:
@@ -709,6 +734,12 @@ func _test_mode() -> void:
 		"new": _open_new_vlog()
 		"settings": _open_settings()
 		"privacy": privacy_dialog.popup_centered(Vector2i(620, 0))
+		"review":
+			for r in runs:
+				if r.state in ["review", "done"]:
+					_open_review(r.id, r.name)
+					break
+			await get_tree().create_timer(5.0).timeout
 	await get_tree().create_timer(1.5).timeout
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(shot)

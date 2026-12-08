@@ -21,13 +21,17 @@ Closing the window doesn't stop a vlog that's being made: the engine's worker ke
 - **Trips**: add a folder of clips (it stays where it is and is only read); notes, music, missing/moved footage.
 - **Vlogs** per trip: a new vlog (style, look, length, options, Claude cost estimate), live progress, cancel,
   render / new plan after review, play, show in folder, try again.
+- **Review**: the edit plan as it will play — every section in order, every cut with a frame from its middle,
+  its length, what it's for (establishing / talking / b-roll), what you'll hear (speech, sound leading in or a
+  line running on, music under a speed ramp), vertical clips and anything written on screen. Render or make a
+  new plan from there.
 - **Settings**: Claude through an API key (kept in the system keychain) or Claude Code; encoder; output folder.
 - A first-launch note on what leaves the computer (only what Claude needs, sent to Anthropic).
 
-Coming next: the review screen (the edit plan with thumbnails), in-app playback, installers.
+Coming next: in-app playback, installers; later, changing the plan by hand on the review screen.
 
 ## Screenshots without a person at the screen
 
 ```bash
-godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy]
+godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy|review]
 ```
