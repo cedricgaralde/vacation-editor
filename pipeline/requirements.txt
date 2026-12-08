@@ -1,0 +1,8 @@
+# Python 3.12 venv (uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r pipeline/requirements.txt)
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+nvidia-cublas-cu12==12.9.3.13
+nvidia-cudnn-cu12==9.29.0.40
+numpy==2.5.5
+pillow==13.0.0
+openai==3.65.0

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Edit plan with Claude Code in headless mode (`claude -p`), from the text clip analysis only (no images),
+then validate with check_plan.py and ask for fixes until it passes (max 3 rounds).
+
+usage: claude_plan.py VISION OUT_PLAN.json [--length "4:00–5:00"]
+Trip notes (optional) come from env VLOG_NOTES_TEXT.
+"""
+import collections, json, os, re, subprocess, sys
+from pathlib import Path
+
+ROOT = Path(os.environ["VLOG_RUN"])
+HERE = Path(__file__).parent
+vision, out = sys.argv[1], Path(sys.argv[2]).resolve()
+args = sys.argv[3:]
+
+clips = json.loads((ROOT / "analysis" / f"clip_analysis_{vision}.json").read_text())
+usable = [c for c in clips if not c["preprocessing"]["exclude"]]
+total_min = sum(c["duration"] for c in usable) / 60
+
+# --- length: 4–5 min for a big trip, shorter for little footage ---
+if "--length" in args:
+    length = args[args.index("--length") + 1]
+else:
+    hi = max(1.0, min(5.0, total_min * 0.3))
+    lo = hi * 0.8
+    fmt = lambda m: f"{int(m)}:{int(round(m % 1 * 60)):02d}"
+    length = f"{fmt(lo)}–{fmt(hi)}"
+hi_min = float(length.split("–")[-1].split(":")[0]) + float(length.split("–")[-1].split(":")[1]) / 60
+sections = "8–12" if hi_min >= 4 else "5–8" if hi_min >= 2.5 else "3–5"
+
+# --- context from the footage itself ---
+inv = json.loads((ROOT / "analysis" / "inventory.json").read_text())
+cams = collections.Counter()
+for m in inv[:: max(1, len(inv) // 6)]:     # a few files are enough
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags=encoder,com.apple.quicktime.model",
+                        "-of", "default=nw=1:nk=1", str(Path(os.environ["VLOG_FOOTAGE"]) / m["filename"])],
+                       capture_output=True, text=True)
+    cams[(r.stdout.strip().splitlines() or [""])[0]] += 1
+cams = [c for c, _ in cams.most_common(2) if c]
+dates = sorted((c.get("creation_time") or "")[:10] for c in usable if c.get("creation_time"))
+langs = collections.Counter()
+for d in (ROOT / "analysis" / "raw").iterdir():
+    t = d / "transcript.json"
+    if t.exists():
+        j = json.loads(t.read_text())
+        if j.get("segments"):
+            langs[j.get("language", "?")] += 1
+lang_s = ", ".join(f"{l} ({n} clips)" for l, n in langs.most_common(3)) or "little speech"
+ctx = (f"a trip filmed on {' / '.join(cams) or 'unknown camera'}"
+       + (f" between {dates[0]} and {dates[-1]}" if dates else "")
+       + f". {len(usable)} usable clips, {total_min:.0f} min of footage. Detected speech languages: {lang_s}; "
+         "the Whisper transcripts are rough. Infer the trip's days and places from the dates and visual descriptions. "
+         "Camera clocks can be off: use clock times only for ordering clips, and the frame descriptions for day/night.")
+notes = os.environ.get("VLOG_NOTES_TEXT", "").strip()
+if notes:
+    ctx += ("\n\nTrip notes from the filmmaker — these are facts; they override guesses in the clip analysis "
+            "(e.g. place names):\n" + notes)
+
+prompt = ((HERE / "planner_prompt.md").read_text()
+          .replace("{{ANALYSIS_TXT}}", str(ROOT / "analysis" / f"plan_input_{vision}.txt"))
+          .replace("{{PLAN_OUT}}", str(out)).replace("{{CONTEXT}}", ctx)
+          .replace("{{LENGTH}}", length).replace("{{SECTIONS}}", sections))
+(ROOT / "planner_prompt_filled.md").write_text(prompt)
+
+
+def claude(p):
+    r = subprocess.run(["claude", "-p", p, "--allowedTools", "Read", "Write", "Edit",
+                        "--permission-mode", "acceptEdits", "--output-format", "text"],
+                       cwd=ROOT, capture_output=True, text=True, timeout=3600)
+    return r.stdout.strip()
+
+
+def check():
+    r = subprocess.run([sys.executable, "-I", str(HERE / "check_plan.py"), str(out), vision],
+                       capture_output=True, text=True, env=os.environ)
+    return r.returncode, r.stdout + r.stderr
+
+
+print(f"planning: target {length}, {sections} sections", flush=True)
+print(claude(prompt)[-1500:], flush=True)
+for rnd in range(3):
+    if not out.exists():
+        print("plan file missing, asking again", flush=True)
+        print(claude(prompt)[-800:], flush=True)
+        continue
+    try:
+        json.loads(out.read_text())
+    except Exception as e:
+        rc, rep = 1, f"the file is not valid JSON: {e}"
+    else:
+        rc, rep = check()
+    if rc == 0:
+        print(rep)
+        break
+    print(f"fix round {rnd + 1}:\n{rep[-1200:]}", flush=True)
+    claude(f"The edit plan at {out} fails validation. Fix every error below by editing that file "
+           f"(keep the brief's length and pacing rules from {ROOT / 'planner_prompt_filled.md'}; "
+           f"the clip analysis is {ROOT / 'analysis' / f'plan_input_{vision}.txt'}). Validation output:\n\n{rep}")
+else:
+    rc, rep = check()
+    print(rep)
+    if rc:
+        sys.exit("plan still has errors after 3 fix rounds")

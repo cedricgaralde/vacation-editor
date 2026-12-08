@@ -1,0 +1,9 @@
+# Allowlist: only the reusable pipeline is versioned.
+# Footage, renders, analysis (transcripts of private conversations), edit plans and the venv stay local.
+/*
+!/.gitignore
+!/README.md
+!/make_vlog.sh
+!/pipeline/
+__pycache__/
+*.pyc
