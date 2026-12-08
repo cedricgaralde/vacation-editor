@@ -1,7 +1,7 @@
 # Builds the installers when a version tag (v0.1.0, …) is pushed, and attaches them to a *draft* GitHub Release:
 # nothing is public until someone reviews the draft and presses Publish.
 #   Linux:   build/VacationEditor-<version>-x86_64.AppImage
-#   Windows: build/VacationEditor-<version>-setup.exe   (assembled on Linux, packed by Inno Setup on Windows)
+#   Windows: build/VacationEditor-<version>-setup.exe   (assembled on Linux, packed by Inno Setup under Wine)
 # Can also be started by hand (Actions → release → Run workflow) to get the files without a release.
 name: release
 
@@ -33,7 +33,7 @@ jobs:
           path: build/VacationEditor-*-x86_64.AppImage
           compression-level: 0
 
-  windows-files:
+  windows:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -50,36 +50,12 @@ jobs:
             build/cache
           key: windows-${{ hashFiles('app/native/build_gozen.sh', 'packaging/pins.sh', 'packaging/requirements-app.lock') }}
       - run: packaging/build.sh windows
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-files
-          path: build/windows/VacationEditor
-
-  windows-installer:
-    needs: windows-files
-    runs-on: windows-2022
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: windows-files
-          path: build/windows/VacationEditor
-      - name: Inno Setup
-        shell: pwsh
+      - name: Wine (to run Inno Setup)
         run: |
-          . ./packaging/windows/version.ps1
-          # the pinned Inno Setup (packaging/pins.sh), checked before it runs
-          $pins = Get-Content packaging/pins.sh -Raw
-          $url = [regex]::Match($pins, 'INNO_URL="([^"]+)"').Groups[1].Value
-          $sha = [regex]::Match($pins, 'INNO_SHA256="([^"]+)"').Groups[1].Value
-          Invoke-WebRequest $url -OutFile innosetup.exe
-          if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw "Inno Setup checksum mismatch" }
-          # wait for the installer itself only: it starts Inno Setup's editor when done, which never exits
-          $p = Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/DIR=C:\InnoSetup' -PassThru
-          $p.WaitForExit()
-          Get-Process Compil32 -ErrorAction SilentlyContinue | Stop-Process -Force
-          & C:\InnoSetup\ISCC.exe "/DVERSION=$Version" packaging\windows\installer.iss
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sudo dpkg --add-architecture i386 && sudo apt-get update -q
+          sudo apt-get install -yq wine64 wine32 xvfb
+      - name: pack the installer (Inno Setup under Wine; a Windows runner's silent install of it hangs)
+        run: timeout 1200 xvfb-run -a packaging/windows/iscc.sh
       - uses: actions/upload-artifact@v4
         with:
           name: windows
@@ -88,7 +64,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows-installer]
+    needs: [linux, windows]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4

@@ -29,8 +29,9 @@ On Linux, with `uv`, `curl`, `unzip`, a C/C++ toolchain, and for Windows `x86_64
 
 ```bash
 packaging/build.sh linux       # → build/VacationEditor-0.1.0-x86_64.AppImage
-packaging/build.sh windows     # → build/windows/VacationEditor/, then on Windows:
-iscc /DVERSION=0.1.0 packaging\windows\installer.iss    # → build\VacationEditor-0.1.0-setup.exe
+packaging/build.sh windows     # → build/windows/VacationEditor/
+packaging/windows/iscc.sh      # → build/VacationEditor-0.1.0-setup.exe (Inno Setup under Wine; or on Windows:
+                               #   iscc /DVERSION=0.1.0 packaging\windows\installer.iss)
 ```
 
 The first build takes a while: it downloads Godot's export templates (1.3 GB) and builds the playback extension
