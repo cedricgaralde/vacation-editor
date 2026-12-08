@@ -2,8 +2,12 @@
 """Re-time an edit plan onto a music beat grid (style: fast beat-cut cold open + ~3 s body cuts,
 every cut boundary on a beat). Footage is only read.
 
-usage: build_beat_plan.py BASE_fixed.json OUT.json [--beat SECONDS] [--montage 20]
-  --beat: one music beat (60/BPM); montage shots last 2 beats, body cuts whole beats
+usage: build_beat_plan.py BASE_fixed.json OUT.json [--beat SECONDS]
+  --beat: one music beat (60/BPM); Montage cuts last the whole number of beats nearest 1 s, body cuts whole beats
+
+Only timing changes: which cuts, their order and the section names come from the edit plan. The one exception is
+the Montage, which is kept at 7–10 cuts: topped up with the trip's best moments when the planner picked fewer
+than 7, trimmed (lowest highlight score first) when it picked more than 10.
 """
 import os
 import json, math, re, sys
@@ -15,12 +19,9 @@ FPS = Fraction(24000, 1001)
 args = sys.argv[1:]
 base_p, out_p = Path(args[0]), Path(args[1])
 BEAT = float(args[args.index("--beat") + 1]) if "--beat" in args else 0.5
-N_MONTAGE = int(args[args.index("--montage") + 1]) if "--montage" in args else None   # default: by length
+MONTAGE_MIN, MONTAGE_MAX = 7, 10
 
 base = json.loads(base_p.read_text())
-if N_MONTAGE is None:   # ~20 one-second shots for a 4–5 min video, fewer for a short one
-    _total = sum(float(c["end"]) - float(c["start"]) for s in base["structure"] for c in s["clips"])
-    N_MONTAGE = int(min(20, max(8, round(_total / 14))))
 # shot lengths in seconds -> whole beats for this tempo
 MB = max(1, round(1.0 / BEAT))           # montage shot ≈ 1 s
 NMIN = max(1, math.ceil(2.0 / BEAT - 0.01))
@@ -68,22 +69,43 @@ def place(c, D, speech):
     return None
 
 
-# ---------- montage: keep the editor's shots, add the best highlights from elsewhere ----------
+def vision_frames(f):
+    raw = ROOT / "analysis/raw" / f.rsplit(".", 1)[0] / ("vision_claude.json" if VISION == "claude" else "vision.json")
+    return json.loads(raw.read_text())["frames"] if raw.exists() else []
+
+
+def moment_score(c):
+    """highlight score of a cut: best analysed frame inside it, else the nearest frame"""
+    frs = vision_frames(c["file"])
+    if not frs:
+        return 0
+    s, e = float(c["start"]), float(c["end"])
+    inside = [fr for fr in frs if s <= fr["time"] <= e]
+    pick = inside or [min(frs, key=lambda fr: abs(fr["time"] - (s + e) / 2))]
+    return max(fr.get("highlight", 0) + fr.get("quality", 0) / 10 for fr in pick)
+
+
+# ---------- montage: the editor's shots, kept to 7–10 ----------
 mont_sec = base["structure"][0]
-assert mont_sec.get("montage")
+assert mont_sec.get("montage"), "the first section of the edit plan must be the Montage"
+if len(mont_sec["clips"]) > MONTAGE_MAX:
+    ranked = sorted(range(len(mont_sec["clips"])), key=lambda i: moment_score(mont_sec["clips"][i]), reverse=True)
+    keep = sorted(ranked[:MONTAGE_MAX])
+    for i in sorted(ranked[MONTAGE_MAX:]):
+        c = mont_sec["clips"][i]
+        print(f"montage: dropped {c['file']} {float(c['start']):.1f}-{float(c['end']):.1f} "
+              f"(highlight {moment_score(c):.1f})")
+    mont_sec = {**mont_sec, "clips": [mont_sec["clips"][i] for i in keep]}
 used = [(c["file"], (float(c["start"]) + float(c["end"])) / 2) for c in mont_sec["clips"]]   # montage moments
 cands = []
 for f, a in ana.items():
     if a["preprocessing"]["exclude"]:
         continue
-    raw = ROOT / "analysis/raw" / f.rsplit(".", 1)[0] / ("vision_claude.json" if VISION == "claude" else "vision.json")
-    if not raw.exists():
-        continue
-    for fr in json.loads(raw.read_text())["frames"]:
+    for fr in vision_frames(f):
         if fr.get("quality", 0) >= 3 and fr.get("highlight", 0) >= 3:
             cands.append((fr["highlight"] + fr["quality"] / 10, f, fr["time"], fr.get("category", ""), fr["description"]))
 cands.sort(reverse=True)
-want = N_MONTAGE - len(mont_sec["clips"])
+want = max(0, MONTAGE_MIN - len(mont_sec["clips"]))   # top up only a short Montage
 extra, seen_day = [], {}
 # pass 1: the best moments (4+/4+) from clips not yet in the montage, ≤ 2 per day;
 # pass 2 (little footage): other moments ≥ 4 s from any montage moment, any score ≥ 3
@@ -102,22 +124,21 @@ for strict in (True, False):
             continue
         extra.append({"file": f, "start": s, "end": s + D, "audio": "montage", "note": desc, "_cat": cat})
         used.append((f, t)); seen_day[day] = seen_day.get(day, 0) + 1
+for c in extra:
+    print(f"montage: added {c['file']} {c['start']:.1f}-{c['end']:.1f} (planner picked fewer than {MONTAGE_MIN})")
 mont = [dict(c) for c in mont_sec["clips"]]
-for c in mont:  # editor's montage shots → 2 beats, centred on their moment
+for c in mont:  # editor's montage shots → beats nearest 1 s, centred on their moment
     D = MB * BEAT
     c["start"] = place(c, D, False)
     c["end"] = c["start"] + D
-# interleave: editor's shot, new shot, ...
-mixed = []
-for i in range(max(len(mont), len(extra))):
-    if i < len(mont): mixed.append(mont[i])
-    if i < len(extra): mixed.append(extra[i])
+# the editor's order, top-up shots (if any) after them
+mixed = mont + extra
 for c in mixed:
     c.pop("_cat", None); c["montage"] = True; c["audio"] = "montage"
     c.pop("fade_in", None)
 
 # ---------- body: snap every cut to whole beats ----------
-out_secs = [{"section": "Highlights — cold open", "montage": True, "title_card": False, "clips": mixed}]
+out_secs = [{**{k: v for k, v in mont_sec.items() if k != "clips"}, "clips": mixed}]
 for sec in base["structure"][1:]:
     nc = []
     for c in sec["clips"]:
@@ -136,17 +157,24 @@ for sec in base["structure"][1:]:
             sys.exit(f"cannot place {c['file']} {c['start']}-{c['end']}")
         c["start"], c["end"] = s, s + n * BEAT
         nc.append(c)
-    out_secs.append({**{k: v for k, v in sec.items() if k != "clips"}, "title_card": False, "clips": nc})
+    out_secs.append({**{k: v for k, v in sec.items() if k != "clips"}, "clips": nc})
 
-# end on a bar line (4 beats) — stretch the last hold
+# end on a bar line (4 beats): stretch the last hold, or start it earlier, or shorten it — never into a skip zone
 allc = [c for s in out_secs for c in s["clips"]]
 beats = sum(round((c["end"] - c["start"]) / BEAT) for c in allc)
 last = allc[-1]
 pad = (-beats) % 4
-if pad and ok_range(last["file"], last["start"], last["end"] + pad * BEAT):
-    last["end"] += pad * BEAT
-elif pad:
-    last["start"] -= pad * BEAT
+if pad:
+    lf, ls, le = last["file"], last["start"], last["end"]
+    n_last = round((le - ls) / BEAT)
+    if ok_range(lf, ls, le + pad * BEAT):
+        last["end"] = le + pad * BEAT
+    elif ls - pad * BEAT >= 0 and ok_range(lf, ls - pad * BEAT, le):
+        last["start"] = ls - pad * BEAT
+    elif last.get("audio") != "speech" and n_last - (4 - pad) >= NMIN:
+        last["end"] = le - (4 - pad) * BEAT
+    else:
+        print(f"warning: could not end on a bar line ({pad} beat(s) short) without using a skip zone")
 allc[0]["fade_in"] = 0.5
 last["fade_out"] = 2.0
 

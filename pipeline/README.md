@@ -10,7 +10,7 @@
 
 What you get (same recipe as final4 of the Philippines trip):
 
-- an opening montage of ~20 one-second highlight shots, then the trip in three acts, ~3 s per shot
+- an opening montage of 7–10 short highlight shots, then the trip in three acts, ~3 s per cut
 - every cut on a beat of your music (tempo and beat position detected from the audio itself)
 - dead air, shaky starts and repeated takes removed; no sentence cut in half
 - per-cut colour correction (levels, white balance; warm-lit scenes keep their mood) + the teal & orange look
@@ -27,8 +27,8 @@ What you get (same recipe as final4 of the Philippines trip):
 | `--no-beat` | classic 3–4 s pacing instead of cutting on the beat |
 | `--length "3:00–4:00"` | target length (default 4–5 min, shorter when there's little footage) |
 | `--review` | stop after the plan and open `runs/NAME/output/review/dashboard.html`; run again with `--run NAME` to render |
-| `--run NAME` | run folder; reuse a name to resume after an error or to re-render with other options |
-| `--replan` | make a new edit plan for an existing run (analysis is kept) |
+| `--run NAME` | run folder; reuse a name to resume after an error or to re-render with other options. A run belongs to one footage folder |
+| `--replan` | make a new edit plan for an existing run (analysis is kept; a hand-edited plan is saved as `edit_plan.hand.json` first) |
 | `--vision zai` | use z.ai's free vision model instead of Claude (slow: free tier is often overloaded) |
 | `--footage DIR` | take clips from another folder |
 
@@ -48,6 +48,9 @@ Examples:
   in headless mode (`claude -p`) on your account. ~150 clips ≈ 10 vision batches + 1 planning call.
 - **Time** for ~150 clips: probe ~5 min, transcription ~10 min (GPU), vision ~10–20 min, render ~4 min.
 - Each step is cached per clip; a crash or Ctrl-C loses nothing — rerun with the same `--run`.
+- **Footage changes within a run**: new clips are analysed but the existing edit plan won't use them (you get a
+  note suggesting `--replan`); removing a clip the plan uses stops the run before rendering.
+- Terms (clip, cut, section, montage, edit plan, …) are defined in [GLOSSARY.md](../GLOSSARY.md).
 - Needs: ffmpeg, an NVIDIA GPU (CUDA decode + Whisper), `.venv` from `requirements.txt`, the `claude` CLI.
 - Music credit: most free music (e.g. Alex-Productions) needs an attribution line in the video description.
 - `pipeline/` holds the generic scripts; `work/` holds the original Philippines-trip versions.

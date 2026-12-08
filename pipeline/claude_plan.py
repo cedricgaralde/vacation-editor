@@ -101,3 +101,6 @@ else:
     print(rep)
     if rc:
         sys.exit("plan still has errors after 3 fix rounds")
+
+# the planner's own output, untouched: lets --replan tell whether a person has edited the edit plan since
+out.with_suffix(".planner.json").write_text(out.read_text())

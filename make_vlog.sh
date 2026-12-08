@@ -10,6 +10,7 @@
 # Options:
 #   --footage DIR     clips folder (default: footage/ next to this script)
 #   --run NAME        run folder under runs/ (default: date-time). Reuse a name to resume / re-render.
+#                     A run belongs to one footage folder; reusing it with a different --footage is refused.
 #   --notes FILE      trip notes for the AI (place names, who's who, what happened). Strongly recommended.
 #   --music FILE      background music (default: the first .mp3/.m4a/.wav/.flac in footage/; none → no music)
 #   --look NAME       teal (default) | film | clean | none
@@ -17,7 +18,7 @@
 #   --length "A–B"    target length, e.g. "3:00–4:00" (default: 4–5 min, shorter for little footage)
 #   --vision NAME     claude (default; Claude Code headless) | zai (z.ai glm-4.6v-flash, key in ~/.config/zai_api_key)
 #   --review          stop after the edit plan + review dashboard; run again with the same --run to render
-#   --replan          throw away this run's edit plan and make a new one (keeps the analysis)
+#   --replan          make a new edit plan for this run (keeps the analysis); a hand-edited plan is backed up first
 set -euo pipefail
 
 PROJECT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -45,8 +46,15 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+FOOTAGE="$(realpath "$FOOTAGE")"
 RUN="$PROJECT/runs/$RUN_NAME"
+# a run belongs to one footage folder: its cached analysis is per clip of that folder
+if [ -s "$RUN/footage_path" ] && [ "$(cat "$RUN/footage_path")" != "$FOOTAGE" ]; then
+  echo "run '$RUN_NAME' was made from $(cat "$RUN/footage_path"), not $FOOTAGE"
+  echo "use another --run name for this footage folder"; exit 1
+fi
 mkdir -p "$RUN/analysis/raw" "$RUN/output"
+printf '%s\n' "$FOOTAGE" > "$RUN/footage_path"
 export VLOG_RUN="$RUN" VLOG_FOOTAGE="$FOOTAGE" VLOG_VISION="$VISION"
 export VLOG_NOTES_TEXT=""
 [ -n "$NOTES" ] && VLOG_NOTES_TEXT="$(cat "$NOTES")"
@@ -102,13 +110,25 @@ step "4/8 clean-up analysis (shaky starts, dead air, repeated takes)"
 
 # ---------- 2. plan ----------
 PLAN="$RUN/edit_plan.json"
-[ $REPLAN = 1 ] && rm -f "$PLAN" "$RUN"/edit_plan_*.json
+if [ $REPLAN = 1 ] && [ -s "$PLAN" ]; then
+  # keep a person's edits: back up the plan unless it is still exactly what the planner wrote
+  if ! cmp -s "$PLAN" "$RUN/edit_plan.planner.json"; then
+    HAND="$RUN/edit_plan.hand.json"
+    [ -e "$HAND" ] && HAND="$RUN/edit_plan.hand-$(date +%Y%m%d-%H%M%S).json"
+    cp "$PLAN" "$HAND"; echo "edit plan was changed by hand: saved as $HAND"
+  fi
+  rm -f "$PLAN" "$RUN/edit_plan.planner.json" "$RUN/edit_plan.footage.json" "$RUN"/edit_plan_*.json
+fi
 step "5/8 edit plan (Claude, from the analysis text)"
 if [ -s "$PLAN" ]; then
   echo "using existing $PLAN (--replan to make a new one)"
-  "$PY" -I "$PIPE/check_plan.py" "$PLAN" "$VISION" | head -4
+  "$PY" -I "$PIPE/plan_footage.py" check "$PLAN"         # a clip it uses was removed → stop here
+  "$PY" -I "$PIPE/check_plan.py" "$PLAN" "$VISION" > "$RUN/check_plan.txt" \
+    || { cat "$RUN/check_plan.txt"; echo "the edit plan has errors (see above): fix them or use --replan"; exit 1; }
+  head -4 "$RUN/check_plan.txt"
 else
   "$PY" -I "$PIPE/claude_plan.py" "$VISION" "$PLAN" ${LENGTH:+--length "$LENGTH"}
+  "$PY" -I "$PIPE/plan_footage.py" record "$PLAN"
 fi
 
 if [ -f "$SKILL/gen_dashboard.py" ]; then
@@ -140,7 +160,6 @@ else
   "$PY" -I -c "
 import json,sys
 p=json.load(open(sys.argv[1])); p['speech_fixed']=True
-for s in p['structure']: s['title_card']=False
 json.dump(p,open(sys.argv[2],'w'),ensure_ascii=False,indent=2)" "$FIXED" "$RUN/edit_plan_render.json"
   RPLAN="$RUN/edit_plan_render.json"; MIXOPT=(--bpm auto --offset 0)
 fi

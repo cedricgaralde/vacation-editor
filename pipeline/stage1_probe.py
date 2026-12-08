@@ -3,7 +3,7 @@
 keyframes (720p JPEG) and a motion profile (for shaky-start detection).
 Footage is opened read-only; all output goes to analysis/raw/<stem>/."""
 import os
-import json, subprocess, sys, re
+import json, shutil, subprocess, sys, re
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -106,9 +106,30 @@ def process(f):
     return m
 
 
+def sync_with_footage(files):
+    """Keep the analysis in step with the footage folder: a clip that disappeared has its analysis moved to
+    analysis/removed/ (restored if the clip comes back), so later steps and the planner never see it."""
+    removed = ROOT / "analysis" / "removed"
+    stems = {f.stem for f in files}
+    for d in sorted(removed.iterdir()) if removed.exists() else []:
+        if d.name in stems and not (OUT / d.name).exists():
+            d.rename(OUT / d.name)
+            print(f"clip is back, analysis restored: {d.name}")
+    gone = [d for d in sorted(OUT.iterdir()) if d.is_dir() and d.name not in stems]
+    for d in gone:
+        removed.mkdir(parents=True, exist_ok=True)
+        if (removed / d.name).exists():
+            shutil.rmtree(removed / d.name)
+        d.rename(removed / d.name)
+    if gone:
+        print(f"{len(gone)} clip(s) no longer in the footage folder, analysis set aside: "
+              + ", ".join(d.name for d in gone))
+
+
 def main():
     files = sorted(p for p in FOOTAGE.iterdir() if p.suffix.lower() in (".mp4", ".mov"))
     OUT.mkdir(parents=True, exist_ok=True)
+    sync_with_footage(files)
     done = 0
     results = []
     with ThreadPoolExecutor(max_workers=6) as ex:

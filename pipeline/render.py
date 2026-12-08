@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stage 4.5 + 5: validate/fix speech cuts, then render edit_plan into output/final.mp4.
 
-One encode per cut (title overlay done in the same pass, skill pitfall #32).
+One encode per cut. The vlog has no on-screen text.
 Video: frame-exact segments -> concat demuxer copy.
 Audio: per-segment WAV padded/trimmed to exact video length -> concat filter (pitfall #29).
 Footage is read-only.
@@ -13,7 +13,6 @@ import os
 import json, subprocess, sys, shutil
 from fractions import Fraction
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont, ImageFilter
 
 ROOT = Path(os.environ["VLOG_RUN"])          # run folder: analysis/, plans, output/
 FOOTAGE = Path(os.environ["VLOG_FOOTAGE"])   # read-only
@@ -21,9 +20,6 @@ OUT = ROOT / "output"
 BUILD = OUT / "build"
 FPS = Fraction(24000, 1001)
 W, H = 1920, 1080
-FONT_TITLE = "/usr/share/fonts/noto/NotoSans-Bold.ttf"
-FONT_SUB = "/usr/share/fonts/noto/NotoSerif-Italic.ttf"
-TITLE_SECS = 2.6
 
 
 def sh(cmd):
@@ -110,31 +106,8 @@ def fix_speech_cuts(plan, sd, margin=0.3, max_extend=4.0):
     return fixes
 
 
-# ---------- titles ----------
-def title_png(text, sub, path):
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ft = ImageFont.truetype(FONT_TITLE, 84)
-    fs = ImageFont.truetype(FONT_SUB, 40)
-    d = ImageDraw.Draw(img)
-    tw = d.textbbox((0, 0), text, font=ft)
-    sw = d.textbbox((0, 0), sub, font=fs) if sub else (0, 0, 0, 0)
-    x, y = 120, H - 300
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    sd = ImageDraw.Draw(shadow)
-    sd.text((x + 3, y + 3), text, font=ft, fill=(0, 0, 0, 200))
-    if sub:
-        sd.text((x + 3, y + 3 + tw[3] + 22), sub, font=fs, fill=(0, 0, 0, 200))
-    shadow = shadow.filter(ImageFilter.GaussianBlur(8))
-    img = Image.alpha_composite(img, shadow)
-    d = ImageDraw.Draw(img)
-    d.text((x, y), text, font=ft, fill=(255, 255, 255, 245))
-    if sub:
-        d.text((x, y + tw[3] + 22), sub, font=fs, fill=(255, 255, 255, 220))
-    img.save(path)
-
-
 # ---------- render ----------
-def render_cut(i, c, title, seg_dir):
+def render_cut(i, c, seg_dir):
     src = FOOTAGE / c["file"]
     dur = float(c["end"]) - float(c["start"])
     speed = float(c.get("speed", 1.0))
@@ -157,14 +130,7 @@ def render_cut(i, c, title, seg_dir):
     if c.get("fade_out"):
         vf += f",fade=t=out:st={exact - c['fade_out']:.3f}:d={c['fade_out']}"
     cmd = ["ffmpeg", "-y", "-v", "error", "-hwaccel", "cuda", "-ss", f"{c['start']:.3f}", "-i", str(src)]
-    if title:
-        tsec = min(TITLE_SECS, exact)
-        cmd += ["-loop", "1", "-t", f"{tsec:.2f}", "-i", str(title)]
-        fc = (f"[0:v:0]{vf}[b];[1:v]format=rgba,fade=t=in:st=0:d=0.4:alpha=1,"
-              f"fade=t=out:st={max(0, tsec-0.5):.2f}:d=0.5:alpha=1[t];[b][t]overlay=0:0:eof_action=pass[v]")
-        cmd += ["-filter_complex", fc, "-map", "[v]"]
-    else:
-        cmd += ["-map", "0:v:0", "-vf", vf]
+    cmd += ["-map", "0:v:0", "-vf", vf]
     cmd += ["-frames:v", str(nframes), "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
             "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
             "-color_range", "tv", "-x264-params", "keyint=48", "-map_metadata", "-1", "-write_tmcd", "0", str(vout)]
@@ -221,25 +187,13 @@ def main():
     if seg_dir.exists():
         shutil.rmtree(seg_dir)
     seg_dir.mkdir(parents=True)
-    tdir = BUILD / "titles"
-    tdir.mkdir(exist_ok=True)
-
-    jobs, n = [], 0
-    for si, sec in enumerate(plan["structure"]):
-        title = None
-        if sec.get("title_card", True) and not sec.get("montage"):
-            name, _, sub = sec["section"].partition("—")
-            title = tdir / f"title_{si:02d}.png"
-            title_png(name.strip(), sub.strip(), title)
-        for ci, c in enumerate(sec["clips"]):
-            jobs.append((n, c, title if ci == 0 else None))
-            n += 1
+    jobs = list(enumerate(c for sec in plan["structure"] for c in sec["clips"]))
     if preview:
         jobs = jobs[:preview]
 
     vids, auds, total = [], [], 0.0
-    for i, c, t in jobs:
-        v, a, d = render_cut(i, c, t, seg_dir)
+    for i, c in jobs:
+        v, a, d = render_cut(i, c, seg_dir)
         vids.append(v); auds.append(a); total += d
         print(f"  cut {i+1}/{len(jobs)} {c['file'][:24]} {c['start']:.1f}-{c['end']:.1f} ({d:.2f}s)", flush=True)
 

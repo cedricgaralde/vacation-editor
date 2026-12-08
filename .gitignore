@@ -3,6 +3,7 @@
 /*
 !/.gitignore
 !/README.md
+!/GLOSSARY.md
 !/make_vlog.sh
 !/pipeline/
 __pycache__/
