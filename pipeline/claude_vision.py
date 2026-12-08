@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Vision pass with Claude Code in headless mode (`claude -p`): each batch of clips' contact sheets is
-described into analysis/raw/<clip>/vision_claude.json. Resumable; validates and retries.
+"""Vision pass with Claude: each batch of clips' contact sheets is described into
+analysis/raw/<clip>/vision_claude.json. Resumable; validates and retries.
+Two routes (env VLOG_CLAUDE): cli = Claude Code headless (`claude -p`, the user's login);
+api = the Anthropic API with ANTHROPIC_API_KEY (the app), images sent directly, JSON reply by schema.
 
 usage: claude_vision.py [--batch 15] [--workers 3]
-Needs: analysis/claude_vision_jobs.json (contact_sheets.py) and the `claude` CLI, logged in.
+Needs: analysis/claude_vision_jobs.json (contact_sheets.py).
 """
 import json, os, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 ROOT = Path(os.environ["VLOG_RUN"])
 RAW = ROOT / "analysis" / "raw"
@@ -40,7 +43,66 @@ def valid(job):
         return False
 
 
+FRAME = {"type": "object", "additionalProperties": False,
+         "required": ["time", "description", "shot_type", "camera", "mood", "category", "quality", "highlight"],
+         "properties": {"time": {"type": "number"}, "description": {"type": "string"},
+                        "shot_type": {"type": "string", "enum": ["extreme-wide", "wide", "medium", "close-up", "extreme-close-up"]},
+                        "camera": {"type": "string", "enum": ["static", "handheld", "moving", "pan"]},
+                        "mood": {"type": "string"},
+                        "category": {"type": "string", "enum": ["food", "scenery", "people", "daily", "transport", "activity"]},
+                        "quality": {"type": "integer", "enum": [1, 2, 3, 4, 5]},
+                        "highlight": {"type": "integer", "enum": [1, 2, 3, 4, 5]}}}
+BATCH_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["clips"],
+                "properties": {"clips": {"type": "array", "items": {
+                    "type": "object", "additionalProperties": False,
+                    "required": ["clip", "frames", "summary", "location_guess"],
+                    "properties": {"clip": {"type": "string"}, "frames": {"type": "array", "items": FRAME},
+                                   "summary": {"type": "string"}, "location_guess": {"type": "string"}}}}}}
+
+API_PROMPT = """You are doing the visual-analysis step of a travel-vlog editing pipeline. Below are contact sheets of {n} video clips. Each sheet tiles up to 12 keyframes, 3 per row, left-to-right then top-to-bottom, each labelled in yellow with its timestamp "t=..s".
+
+For EVERY clip, describe every keyframe listed for it (same count and order as its "times"), and reply with JSON:
+- description: what is shown, concise, max 20 words, English
+- shot_type, camera (judge from the frame: motion blur → moving/handheld), mood (1-3 words), category
+- quality 1-5: sharpness, exposure, composition; 1 = blurry/unusable. Be honest: motion-blurred or badly framed frames get 1-2.
+- highlight 1-5: how visually striking / good for an opening montage. Reserve 5 for genuinely striking shots (landscapes, golden light, great moments).
+Per clip also: summary (max 25 words) and location_guess (short; use visible signage/landmarks, else "unknown").
+{notes}"""
+
+
+def run_batch_api(k, jobs):
+    import claude_api
+    notes = os.environ.get("VLOG_NOTES_TEXT", "").strip()
+    notes = f"\nTrip notes from the filmmaker (use them for location_guess when they fit what you see):\n{notes}\n" if notes else ""
+    content = [{"type": "text", "text": API_PROMPT.format(n=len(jobs), notes=notes)}]
+    for j in jobs:
+        content.append({"type": "text", "text": f'Clip "{j["clip"]}" ({j["duration"]:.1f} s), times: {j["times"]}'})
+        content += [claude_api.image_block(sh) for sh in j["sheets"]]
+    try:
+        out, _ = claude_api.call_json(claude_api.VISION_MODEL, [{"role": "user", "content": content}],
+                                      BATCH_SCHEMA, max_tokens=24000, label=f"vision batch {k}")
+    except Exception as e:                               # the retry pass picks the batch up again
+        print(f"  batch {k}: 0/{len(jobs)} clips described ({e})", flush=True)
+        return 0
+    by = {c["clip"]: c for c in out["clips"]}
+    for j in jobs:
+        c = by.get(j["clip"])
+        if not c or len(c["frames"]) != len(j["times"]):
+            continue
+        for f, t in zip(c["frames"], j["times"]):        # trust our own timestamps over the labels' reading
+            f["time"] = t
+            for key in ("shot_type", "camera", "category"):
+                f[key] = f[key].lower()
+        (RAW / j["clip"] / "vision_claude.json").write_text(json.dumps(
+            {"frames": c["frames"], "summary": c["summary"], "location_guess": c["location_guess"]}, ensure_ascii=False))
+    ok = sum(valid(j) for j in jobs)
+    print(f"  batch {k}: {ok}/{len(jobs)} clips described", flush=True)
+    return ok
+
+
 def run_batch(k, jobs):
+    if os.environ.get("VLOG_CLAUDE") == "api":
+        return run_batch_api(k, jobs)
     bp = ROOT / "analysis" / f"claude_vision_batch_{k}.json"
     bp.write_text(json.dumps(jobs, indent=1))
     notes = os.environ.get("VLOG_NOTES_TEXT", "").strip()

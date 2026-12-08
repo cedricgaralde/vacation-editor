@@ -6,3 +6,5 @@ nvidia-cudnn-cu12==9.29.0.40
 numpy==2.5.5
 pillow==13.0.0
 openai==3.65.0
+keyring==25.7.0
+anthropic==2.18.0

@@ -4,6 +4,7 @@
 !/.gitignore
 !/README.md
 !/GLOSSARY.md
+!/docs/
 !/make_vlog.sh
 !/pipeline/
 __pycache__/

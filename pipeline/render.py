@@ -108,6 +108,10 @@ def fix_speech_cuts(plan, sd, margin=0.3, max_extend=4.0):
 
 # ---------- render ----------
 SR = 48000
+# x264 (GPL) for the command line; NVIDIA's encoder for the app, whose bundled FFmpeg is LGPL-only
+ENCODE = (["-c:v", "h264_nvenc", "-preset", "p6", "-tune", "hq", "-rc", "vbr", "-cq", "19", "-b:v", "0",
+           "-g", "48", "-bf", "2"] if os.environ.get("VLOG_ENCODER") == "nvenc" else
+          ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-x264-params", "keyint=48"])
 TEXT_FADE_IN, TEXT_FADE_OUT, TEXT_SLIDE = 0.4, 0.5, 10        # s, s, px (rises into place while fading in)
 
 
@@ -202,9 +206,9 @@ def render_cut(i, c, seg_dir, overlays=(), vertical=False):
                f"[b{k-1}][t{k}]overlay=x=0:y='{TEXT_SLIDE}*max(0,1-max(0,t-{st:.3f})/{TEXT_FADE_IN})':"
                f"eval=frame:eof_action=pass[b{k}]")
     cmd += ["-filter_complex", fc, "-map", f"[b{len(overlays)}]"]
-    cmd += ["-frames:v", str(nframes), "-an", "-c:v", "libx264", "-preset", "medium", "-crf", "18",
+    cmd += ["-frames:v", str(nframes), "-an", *ENCODE,
             "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
-            "-color_range", "tv", "-x264-params", "keyint=48", "-map_metadata", "-1", "-write_tmcd", "0", str(vout)]
+            "-color_range", "tv", "-map_metadata", "-1", "-write_tmcd", "0", str(vout)]
     sh(cmd)
 
     # audio: natural sound, loudness by role, click-free edges; J/L-cuts reach `lead` s before / `trail` s after

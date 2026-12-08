@@ -46,6 +46,8 @@ The style's taste is written in `pipeline/styles/NAME/brief.md` (what the planne
 | `--review` | stop after the plan and open `runs/NAME/output/review/dashboard.html`; run again with `--run NAME` to render |
 | `--run NAME` | run folder; reuse a name to resume after an error or to re-render with other options. A run belongs to one footage folder |
 | `--replan` | make a new edit plan for an existing run (analysis is kept; a hand-edited plan is saved as `edit_plan.hand.json` first) |
+| `--claude cli\|api` | `cli` (default): your Claude Code login; `api`: the Anthropic API with `ANTHROPIC_API_KEY` (vision on Sonnet 5.5, planning on Opus 5.5; cost logged per run) |
+| `--encoder x264\|nvenc` | `x264` (default) or NVIDIA's hardware encoder (about twice as fast) |
 | `--vision zai` | use z.ai's free vision model instead of Claude (slow: free tier is often overloaded) |
 | `--footage DIR` | take clips from another folder |
 
@@ -70,4 +72,8 @@ Examples:
 - Terms (clip, cut, section, montage, edit plan, …) are defined in [GLOSSARY.md](../GLOSSARY.md).
 - Needs: ffmpeg, an NVIDIA GPU (CUDA decode + Whisper), `.venv` from `requirements.txt`, the `claude` CLI.
 - Music credit: most free music (e.g. Alex-Productions) needs an attribution line in the video description.
+- **The app's engine**: `pipeline/engine.py` answers the Vacation Editor app in JSON (Trips, Runs, a queue,
+  the API key in the system keychain, progress as JSON lines). `make_vlog.py` and the engine share
+  `orchestrate.py`, so the command line and the app make vlogs the same way. See
+  [docs/adr/0001](../docs/adr/0001-local-app-godot-ui-python-engine.md).
 - `pipeline/` holds the generic scripts; `work/` holds the original Philippines-trip versions.

@@ -18,8 +18,12 @@ _Avoid_: clip (when meaning a placed range), shot, segment
 
 ## Runs
 
+**Trip**:
+One journey's material: its Clips, its Trip Notes and its music. A Trip is known by the Clips it holds, not by where they are stored.
+_Avoid_: project, album, footage folder
+
 **Run**:
-One attempt at making a vlog from one footage folder: its analysis, Edit Plan, Render Plan and output together. A Run belongs to exactly one footage folder.
+One attempt at making a vlog from a Trip, in one Style with its options: its analysis, Edit Plan, Render Plan and output together. A Trip can have many Runs; a Run belongs to exactly one Trip.
 _Avoid_: project, job, session
 
 **Trip Notes**:

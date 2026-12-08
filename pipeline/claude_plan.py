@@ -113,6 +113,83 @@ def check():
 
 
 print(f"planning ({style['name']} style): target {length}, {sections} sections", flush=True)
+
+
+# ---------- the Anthropic API route (the app): plan returned as JSON by schema, fixed in conversation ----------
+CUT = {"type": "object", "additionalProperties": False,
+       "required": ["file", "start", "end", "note", "subtitle", "audio", "role", "transition", "lower_third",
+                    "fade_in", "fade_out"],
+       "properties": {"file": {"type": "string"}, "start": {"type": "number"}, "end": {"type": "number"},
+                      "note": {"type": "string"}, "subtitle": {"type": "string"},
+                      "audio": {"type": "string", "enum": ["speech", "ambient", "montage"]},
+                      "role": {"type": "string", "enum": ["establish", "a-roll", "b-roll", ""]},
+                      "transition": {"type": "string", "enum": ["cut", "speed_ramp"]},
+                      "lower_third": {"type": "string", "description": "place label, or empty"},
+                      "fade_in": {"type": "number", "description": "0 = none"},
+                      "fade_out": {"type": "number", "description": "0 = none"}}}
+PLAN_SCHEMA = {"type": "object", "additionalProperties": False,
+               "required": ["title", "structure", "bgm_suggestion", "editing_notes"],
+               "properties": {"title": {"type": "string"},
+                              "structure": {"type": "array", "items": {
+                                  "type": "object", "additionalProperties": False,
+                                  "required": ["section", "description", "montage", "clips"],
+                                  "properties": {"section": {"type": "string"}, "description": {"type": "string"},
+                                                 "montage": {"type": "boolean"},
+                                                 "clips": {"type": "array", "items": CUT}}}},
+                              "bgm_suggestion": {"type": "string"}, "editing_notes": {"type": "string"}}}
+
+
+def tidy(plan):
+    """drop the schema's 'none' placeholders so the plan reads like a hand-written one"""
+    for sec in plan["structure"]:
+        for c in sec["clips"]:
+            for k, empty in (("lower_third", ""), ("role", ""), ("fade_in", 0), ("fade_out", 0)):
+                if c.get(k) == empty:
+                    c.pop(k)
+            if c.get("transition") == "cut":
+                c.pop("transition")
+    return plan
+
+
+def plan_with_api():
+    import claude_api
+    analysis_txt = ROOT / "analysis" / f"plan_input_{vision}.txt"
+    p = prompt
+    for old, new in ((f"Read the clip analysis at: `{analysis_txt}`", "The clip analysis is at the end of this message."),
+                     (f"Write ONLY valid JSON to `{out}`, with this schema:", "Reply with ONLY the edit plan as JSON, in this schema:"),
+                     ("Then write the file and reply with a 5-line summary: title, total duration, number of cuts, "
+                      "average cut length, section list.", "Then reply with the JSON.")):
+        assert old in p, f"planner prompt changed: {old[:40]}"
+        p = p.replace(old, new)
+    messages = [{"role": "user", "content": [
+        {"type": "text", "text": p},
+        {"type": "text", "text": "CLIP ANALYSIS\n\n" + analysis_txt.read_text(), "cache_control": {"type": "ephemeral"}}]}]
+    plan, text = claude_api.call_json(claude_api.PLAN_MODEL, messages, PLAN_SCHEMA, max_tokens=64000, label="plan")
+    out.write_text(json.dumps(tidy(plan), ensure_ascii=False, indent=2))
+    for rnd in range(3):
+        rc, rep = check()
+        if rc == 0:
+            print(rep); break
+        print(f"fix round {rnd + 1}:\n{rep[-1200:]}", flush=True)
+        messages += [{"role": "assistant", "content": text},
+                     {"role": "user", "content": "This plan fails validation. Fix every error below (keep the brief's "
+                      "length and pacing rules) and reply with the complete corrected plan as JSON. Validation output:"
+                      f"\n\n{rep}"}]
+        plan, text = claude_api.call_json(claude_api.PLAN_MODEL, messages, PLAN_SCHEMA, max_tokens=64000,
+                                          label=f"plan fix {rnd + 1}")
+        out.write_text(json.dumps(tidy(plan), ensure_ascii=False, indent=2))
+    else:
+        rc, rep = check()
+        print(rep)
+        if rc:
+            sys.exit("plan still has errors after 3 fix rounds")
+    out.with_suffix(".planner.json").write_text(out.read_text())
+    print(f"Claude cost of this run so far: ${claude_api.spent(ROOT)}")
+    sys.exit(0)
+
+
+if os.environ.get("VLOG_CLAUDE") == "api":
+    plan_with_api()
 print(claude(prompt)[-1500:], flush=True)
 for rnd in range(3):
     if not out.exists():
