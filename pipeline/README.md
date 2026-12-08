@@ -1,21 +1,35 @@
 # make_vlog.sh — one-command travel vlog
 
 ```bash
-# 1. put the clips (.mp4/.mov) and, optionally, one music file (.mp3/.m4a/.wav/.flac) in footage/
+# 1. put the clips (.mp4/.mov, subfolders such as one per day are fine) and, optionally, one music file
+#    (.mp3/.m4a/.wav/.flac) in footage/
 # 2. (recommended) write a few lines of trip notes: places, people, what happened
 # 3. run
 ./make_vlog.sh --notes notes.txt
 # → runs/<date-time>/output/final.mp4
 ```
 
-What you get (same recipe as final4 of the Philippines trip):
+Every vlog gets:
 
-- an opening montage of 7–10 short highlight shots, then the trip in three acts, ~3 s per cut
 - every cut on a beat of your music (tempo and beat position detected from the audio itself)
 - dead air, shaky starts and repeated takes removed; no sentence cut in half
-- per-cut colour correction (levels, white balance; warm-lit scenes keep their mood) + the teal & orange look
+- per-cut colour correction (levels, white balance; warm-lit scenes keep their mood) + a colour look
 - music mixed under the natural sound: louder in the montage, ducked under dialogue, bar-aligned looping
-- no on-screen text
+
+…edited in one of two **styles** (`--style`, defined in `pipeline/styles/`):
+
+| | `cinematic` (default) | `classic` |
+|---|---|---|
+| opening montage | 5–8 shots of ~1.5 s | 7–10 shots of ~1 s |
+| pacing | scenery/food/buildings breathe 2.5–4 s, talking kept tight, ~3.3 s average | 3–4 s average, long and short alternating |
+| structure | itinerary chapters, each opening wide → medium → tight | three acts, chronological |
+| on-screen text | a chapter card per section, at most one place label per section (names from your notes only) | none |
+| sound | J-cuts into each new section, L-cuts letting a line finish over b-roll | straight cuts |
+| movement | speed ramps (1× → up to 4× → 1×) on travel shots, music only | none |
+| look | film | teal & orange |
+
+The style's taste is written in `pipeline/styles/NAME/brief.md` (what the planner reads) and its numbers in
+`style.json`; copy a folder to make your own style.
 
 ## Options
 
@@ -23,8 +37,9 @@ What you get (same recipe as final4 of the Philippines trip):
 |---|---|
 | `--notes FILE` | trip facts for the AI (place names especially; without them it guesses from signage) |
 | `--music FILE` | music file to use (default: first audio file in footage/; none → natural sound only) |
-| `--look teal\|film\|clean\|none` | colour look (default teal) |
-| `--no-beat` | classic 3–4 s pacing instead of cutting on the beat |
+| `--style cinematic\|classic` | editing style (default cinematic). A run remembers its style: switching needs `--replan` |
+| `--look teal\|film\|clean\|none` | colour look (default: the style's — film for cinematic, teal for classic) |
+| `--no-beat` | don't lock cuts to the music's beat (the planner's own timing) |
 | `--length "3:00–4:00"` | target length (default 4–5 min, shorter when there's little footage) |
 | `--review` | stop after the plan and open `runs/NAME/output/review/dashboard.html`; run again with `--run NAME` to render |
 | `--run NAME` | run folder; reuse a name to resume after an error or to re-render with other options. A run belongs to one footage folder |

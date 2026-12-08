@@ -8,12 +8,14 @@
 # The footage folder is only ever read.
 #
 # Options:
-#   --footage DIR     clips folder (default: footage/ next to this script)
+#   --footage DIR     clips folder, subfolders included (default: footage/ next to this script)
 #   --run NAME        run folder under runs/ (default: date-time). Reuse a name to resume / re-render.
 #                     A run belongs to one footage folder; reusing it with a different --footage is refused.
 #   --notes FILE      trip notes for the AI (place names, who's who, what happened). Strongly recommended.
 #   --music FILE      background music (default: the first .mp3/.m4a/.wav/.flac in footage/; none → no music)
-#   --look NAME       teal (default) | film | clean | none
+#   --style NAME      editing recipe from pipeline/styles/: cinematic (default) | classic
+#                     A run remembers its style; changing it needs --replan.
+#   --look NAME       teal | film | clean | none (default: the style's; cinematic → film, classic → teal)
 #   --no-beat         classic edit (3–4 s cuts) instead of cutting on the music's beats
 #   --length "A–B"    target length, e.g. "3:00–4:00" (default: 4–5 min, shorter for little footage)
 #   --vision NAME     claude (default; Claude Code headless) | zai (z.ai glm-4.6v-flash, key in ~/.config/zai_api_key)
@@ -27,7 +29,7 @@ PIPE="$PROJECT/pipeline"
 PY="$PROJECT/.venv/bin/python"
 SKILL="$PROJECT/ai-video-editing-skill/scripts"
 
-RUN_NAME="$(date +%Y%m%d-%H%M)"; NOTES=""; MUSIC=""; LOOK="teal"; BEAT=1; LENGTH=""; VISION="claude"
+RUN_NAME="$(date +%Y%m%d-%H%M)"; NOTES=""; MUSIC=""; LOOK=""; STYLE="cinematic"; BEAT=1; LENGTH=""; VISION="claude"
 REVIEW=0; REPLAN=0
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -36,6 +38,7 @@ while [ $# -gt 0 ]; do
     --notes) NOTES="$(realpath "$2")"; shift 2;;
     --music) MUSIC="$(realpath "$2")"; shift 2;;
     --look) LOOK="$2"; shift 2;;
+    --style) STYLE="$2"; shift 2;;
     --no-beat) BEAT=0; shift;;
     --length) LENGTH="$2"; shift 2;;
     --vision) VISION="$2"; shift 2;;
@@ -55,7 +58,16 @@ if [ -s "$RUN/footage_path" ] && [ "$(cat "$RUN/footage_path")" != "$FOOTAGE" ];
 fi
 mkdir -p "$RUN/analysis/raw" "$RUN/output"
 printf '%s\n' "$FOOTAGE" > "$RUN/footage_path"
-export VLOG_RUN="$RUN" VLOG_FOOTAGE="$FOOTAGE" VLOG_VISION="$VISION"
+# a run remembers its style: the edit plan was made for it (runs from before styles existed were classic)
+[ -f "$PIPE/styles/$STYLE/style.json" ] || { echo "--style must be one of: $(ls "$PIPE/styles" | tr '\n' ' ')"; exit 1; }
+RUN_STYLE="$(cat "$RUN/style" 2>/dev/null || true)"
+[ -z "$RUN_STYLE" ] && [ -s "$RUN/edit_plan.json" ] && RUN_STYLE="classic"
+if [ -n "$RUN_STYLE" ] && [ "$RUN_STYLE" != "$STYLE" ] && [ $REPLAN = 0 ]; then
+  echo "run '$RUN_NAME' was planned in the $RUN_STYLE style, not $STYLE"
+  echo "use --style $RUN_STYLE to keep its edit plan, or add --replan to plan it again as $STYLE"; exit 1
+fi
+printf '%s\n' "$STYLE" > "$RUN/style"
+export VLOG_RUN="$RUN" VLOG_FOOTAGE="$FOOTAGE" VLOG_VISION="$VISION" VLOG_STYLE="$STYLE"
 export VLOG_NOTES_TEXT=""
 [ -n "$NOTES" ] && VLOG_NOTES_TEXT="$(cat "$NOTES")"
 LOG="$RUN/make_vlog.log"
@@ -66,15 +78,16 @@ step() { echo; echo "━━ $* ($(date +%T))"; }
 for t in ffmpeg ffprobe; do command -v $t >/dev/null || { echo "missing $t"; exit 1; }; done
 [ -x "$PY" ] || { echo "no venv: uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r pipeline/requirements.txt"; exit 1; }
 command -v claude >/dev/null || { echo "the 'claude' CLI (Claude Code) is needed for planning"; exit 1; }
+[ -z "$LOOK" ] && LOOK="$("$PY" -I "$PIPE/vlog_style.py" "$STYLE" default_look)"
 case "$LOOK" in teal|film|clean|none) ;; *) echo "--look must be teal|film|clean|none"; exit 1;; esac
 case "$VISION" in claude|zai) ;; *) echo "--vision must be claude|zai"; exit 1;; esac
-NVID=$(find "$FOOTAGE" -maxdepth 1 -xtype f \( -iname '*.mp4' -o -iname '*.mov' \) | wc -l)
+NVID=$(find -L "$FOOTAGE" -type f \( -iname '*.mp4' -o -iname '*.mov' \) -not -path '*/.*' | wc -l)
 [ "$NVID" -gt 0 ] || { echo "no .mp4/.mov clips in $FOOTAGE"; exit 1; }
 if [ -z "$MUSIC" ]; then
   MUSIC="$(find "$FOOTAGE" -maxdepth 1 -xtype f \( -iname '*.mp3' -o -iname '*.m4a' -o -iname '*.wav' -o -iname '*.flac' \) | sort | head -1)"
 fi
 echo "run: $RUN"
-echo "footage: $NVID clips | music: ${MUSIC:-none} | look: $LOOK | beat cut: $([ $BEAT = 1 ] && [ -n "$MUSIC" ] && echo yes || echo no) | vision: $VISION"
+echo "footage: $NVID clips | style: $STYLE | music: ${MUSIC:-none} | look: $LOOK | beat cut: $([ $BEAT = 1 ] && [ -n "$MUSIC" ] && echo yes || echo no) | vision: $VISION"
 [ -n "$NOTES" ] && echo "notes: $NOTES"
 
 # ---------- 1. analysis ----------
@@ -133,12 +146,15 @@ fi
 
 if [ -f "$SKILL/gen_dashboard.py" ]; then
   REV="$RUN/output/review"; mkdir -p "$REV"
-  "$PY" -I "$SKILL/gen_dashboard.py" --analysis "$RUN/analysis/clip_analysis_$VISION.json" --plan "$PLAN" \
+  # the storyboard shows each cut's role, J/L-cuts, speed ramps and every on-screen text before anything renders
+  "$PY" -I "$PIPE/apply_style.py" "$PLAN" "$REV/plan_review.json" --review > "$REV/style.txt" || cat "$REV/style.txt"
+  "$PY" -I "$SKILL/gen_dashboard.py" --analysis "$RUN/analysis/clip_analysis_$VISION.json" --plan "$REV/plan_review.json" \
       --footage "$FOOTAGE" --out "$REV/dashboard_tmp" >/dev/null 2>&1 && {
     rm -rf "$REV/thumbnails"; mv "$REV/dashboard_tmp/thumbnails" "$REV/" 2>/dev/null || true
     mv "$REV/dashboard_tmp/dashboard.html" "$REV/dashboard.html"; rm -rf "$REV/dashboard_tmp"; } || true
-  "$PY" -I "$SKILL/gen_storyboard.py" --plan "$PLAN" --footage "$FOOTAGE" --out "$REV/storyboard" >/dev/null 2>&1 || true
+  "$PY" -I "$SKILL/gen_storyboard.py" --plan "$REV/plan_review.json" --footage "$FOOTAGE" --out "$REV/storyboard" >/dev/null 2>&1 || true
   [ -f "$REV/dashboard.html" ] && [ -f "$REV/storyboard/index.html" ] && "$PY" -I "$PIPE/translate_review.py" "$REV" >/dev/null || true
+  tail -1 "$REV/style.txt"
   echo "review pages: $REV/dashboard.html, $REV/storyboard/index.html"
 fi
 if [ $REVIEW = 1 ]; then
@@ -147,7 +163,7 @@ if [ $REVIEW = 1 ]; then
 fi
 
 # ---------- 3. build the render plan ----------
-step "6/8 speech-safe cuts, beat grid, grade"
+step "6/8 speech-safe cuts, beat grid, style ($STYLE), grade"
 "$PY" -I "$PIPE/render.py" "$PLAN" --fix-only            # → edit_plan_fixed.json
 FIXED="$RUN/edit_plan_fixed.json"
 if [ $BEAT = 1 ] && [ -n "$MUSIC" ]; then
@@ -163,6 +179,8 @@ p=json.load(open(sys.argv[1])); p['speech_fixed']=True
 json.dump(p,open(sys.argv[2],'w'),ensure_ascii=False,indent=2)" "$FIXED" "$RUN/edit_plan_render.json"
   RPLAN="$RUN/edit_plan_render.json"; MIXOPT=(--bpm auto --offset 0)
 fi
+"$PY" -I "$PIPE/apply_style.py" "$RPLAN" "${RPLAN%.json}_styled.json"    # ramps, J/L-cuts, on-screen text
+RPLAN="${RPLAN%.json}_styled.json"
 if [ "$LOOK" != none ]; then
   "$PY" -I "$PIPE/make_graded_plan.py" "$RPLAN" "${RPLAN%.json}_graded.json" "$LOOK"
   RPLAN="${RPLAN%.json}_graded.json"

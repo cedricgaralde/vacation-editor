@@ -8,6 +8,9 @@ Trip notes (optional) come from env VLOG_NOTES_TEXT.
 import collections, json, os, re, subprocess, sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).parent))
+import vlog_style
+
 ROOT = Path(os.environ["VLOG_RUN"])
 HERE = Path(__file__).parent
 vision, out = sys.argv[1], Path(sys.argv[2]).resolve()
@@ -56,7 +59,40 @@ if notes:
     ctx += ("\n\nTrip notes from the filmmaker — these are facts; they override guesses in the clip analysis "
             "(e.g. place names):\n" + notes)
 
+style = vlog_style.load()
+mont = style["montage"]
+if style["chapter_cards"]:
+    section_text = ("— it is shown on screen as a chapter card when the section starts, so keep it short (title ≤ 28 "
+                    "characters, subtitle ≤ 40). Name a place only if the trip notes name it or it is certain; otherwise "
+                    "name the theme (e.g. \"Into the Wild — Bamboo trails\"). The montage has no chapter card.")
+else:
+    section_text = "(used for review; the video itself has no on-screen text)."
+extra_rules, extra_fields, k = [], "", 8
+if style["shot_order"]:
+    extra_rules.append(f"{k}. **Shot order:** within each section, open wide (an establishing shot), then medium, then tight "
+                       "details — use the keyframe shot types. Give every cut a `role`: `establish` (a wide shot that sets "
+                       "the scene), `a-roll` (its speech carries it) or `b-roll`.")
+    extra_fields += ', "role": "establish|a-roll|b-roll"'; k += 1
+if style["speed_ramps"]:
+    extra_rules.append(f"{k}. **Speed ramps:** for movement between places (driving, walking down stairs, a drone moving "
+                       "forward) you may mark a cut `\"transition\": \"speed_ramp\"`, at most one per section, never in the "
+                       "montage. Its start/end cover the whole movement in the source: 5–12 s of continuous camera movement "
+                       "with no hard skip zone. It plays sped up (up to 4×) in about 3 s, with its natural sound muted. "
+                       "Every other cut is `\"transition\": \"cut\"` (sound bridges between cuts are added automatically).")
+    extra_fields += ', "transition": "cut|speed_ramp"'; k += 1
+if style["lower_thirds"]:
+    extra_rules.append(f"{k}. **Place label:** at most one cut per section may carry `\"lower_third\": \"Place name\"`, a small "
+                       "on-screen label naming a specific spot inside the section (e.g. section \"Baguio — Pines and cool "
+                       "air\", label \"Camp John Hay\"). Use only names written in the trip notes; without trip notes, use "
+                       "no labels. Never in the montage.")
+    k += 1
+extra_rules = "".join(r + "\n" for r in extra_rules)
+
 prompt = ((HERE / "planner_prompt.md").read_text()
+          .replace("{{STYLE_NAME}}", style["name"]).replace("{{STYLE_BRIEF}}", style["brief"])
+          .replace("{{MONTAGE_COUNT}}", f"{mont['min']}–{mont['max']}").replace("{{MONTAGE_SHOT}}", mont["planner_range"])
+          .replace("{{PACING}}", style["pacing"]).replace("{{SECTION_TEXT}}", section_text)
+          .replace("{{EXTRA_RULES}}", extra_rules).replace("{{EXTRA_FIELDS}}", extra_fields)
           .replace("{{ANALYSIS_TXT}}", str(ROOT / "analysis" / f"plan_input_{vision}.txt"))
           .replace("{{PLAN_OUT}}", str(out)).replace("{{CONTEXT}}", ctx)
           .replace("{{LENGTH}}", length).replace("{{SECTIONS}}", sections))
@@ -76,7 +112,7 @@ def check():
     return r.returncode, r.stdout + r.stderr
 
 
-print(f"planning: target {length}, {sections} sections", flush=True)
+print(f"planning ({style['name']} style): target {length}, {sections} sections", flush=True)
 print(claude(prompt)[-1500:], flush=True)
 for rnd in range(3):
     if not out.exists():

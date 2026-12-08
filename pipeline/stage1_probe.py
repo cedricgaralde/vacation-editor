@@ -4,6 +4,8 @@ keyframes (720p JPEG) and a motion profile (for shaky-start detection).
 Footage is opened read-only; all output goes to analysis/raw/<stem>/."""
 import os
 import json, shutil, subprocess, sys, re
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clips as clipnames
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -29,7 +31,7 @@ def probe(f):
         return None
     w, h = int(v["width"]), int(v["height"])
     return {
-        "filename": f.name,
+        "filename": clipnames.name(f, FOOTAGE),
         "duration": round(float(d["format"]["duration"]), 3),
         "width": w, "height": h,
         "resolution": f"{w}x{h}",
@@ -51,13 +53,13 @@ def frame_times(dur):
 
 
 def process(f):
-    d = OUT / f.stem
+    d = OUT / clipnames.raw_name(clipnames.name(f, FOOTAGE))
     meta_path = d / "meta.json"
     if meta_path.exists():
         return json.loads(meta_path.read_text())
     m = probe(f)
     if m is None:
-        return {"filename": f.name, "broken": True}
+        return {"filename": clipnames.name(f, FOOTAGE), "broken": True}
     d.mkdir(parents=True, exist_ok=True)
     (d / "frames").mkdir(exist_ok=True)
 
@@ -110,7 +112,7 @@ def sync_with_footage(files):
     """Keep the analysis in step with the footage folder: a clip that disappeared has its analysis moved to
     analysis/removed/ (restored if the clip comes back), so later steps and the planner never see it."""
     removed = ROOT / "analysis" / "removed"
-    stems = {f.stem for f in files}
+    stems = {clipnames.raw_name(clipnames.name(f, FOOTAGE)) for f in files}
     for d in sorted(removed.iterdir()) if removed.exists() else []:
         if d.name in stems and not (OUT / d.name).exists():
             d.rename(OUT / d.name)
@@ -127,7 +129,7 @@ def sync_with_footage(files):
 
 
 def main():
-    files = sorted(p for p in FOOTAGE.iterdir() if p.suffix.lower() in (".mp4", ".mov"))
+    files = clipnames.find(FOOTAGE)
     OUT.mkdir(parents=True, exist_ok=True)
     sync_with_footage(files)
     done = 0

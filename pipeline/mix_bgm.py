@@ -79,11 +79,17 @@ def main():
     cuts, t = [], 0.0
     for sec in plan["structure"]:
         for c in sec["clips"]:
-            d = float(max(1, round((float(c["end"]) - float(c["start"])) / float(c.get("speed", 1.0)) * FPS)) / FPS)
+            sec_ = float(c["timeline"]) if c.get("timeline") else \
+                (float(c["end"]) - float(c["start"])) / float(c.get("speed", 1.0))
+            d = float(max(1, round(sec_ * FPS)) / FPS)
             role = c.get("audio", "speech" if c.get("subtitle") else "ambient")
             if c.get("duck"):
                 role = "ambient"
+            if c.get("ramp"):
+                role = "montage"            # natural sound muted under a speed ramp: the music carries it
             cuts.append((t, t + d, role))
+            if role == "speech" and c.get("audio_trail"):     # L-cut: stay ducked while the line finishes
+                cuts.append((t + d, t + d + float(c["audio_trail"]), "speech"))
             t += d
     total = t
 
@@ -111,7 +117,7 @@ def main():
 
     # gain envelope from the plan
     env_db = np.full(n, GAIN_DB["ambient"], np.float32)
-    for s, e, role in cuts:
+    for s, e, role in sorted(cuts, key=lambda x: x[2] == "speech"):   # dialogue (and L-cut trails) win
         g = GAIN_DB.get(role, GAIN_DB["ambient"])
         a = max(0, int((s - (LEAD if role == "speech" else 0)) * SR))
         env_db[a:int(e * SR)] = g
@@ -138,7 +144,7 @@ def main():
         "-t", f"{total:.3f}", "-movflags", "+faststart", out])
     import os; os.remove(tmp)
     print(f"{out}: {total:.2f}s, music looped with {2*bar:.2f}s bar-aligned crossfades, "
-          f"{sum(1 for c in cuts if c[2]=='speech')} dialogue cuts ducked to {GAIN_DB['speech']} dB")
+          f"{sum(1 for c in cuts if c[2]=='speech')} dialogue stretches ducked to {GAIN_DB['speech']} dB")
 
 
 if __name__ == "__main__":

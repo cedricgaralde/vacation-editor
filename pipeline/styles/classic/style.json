@@ -1,0 +1,12 @@
+{
+  "description": "Fast beat-cut Montage of 7–10 cuts, then the trip in three acts; no on-screen text; teal & orange.",
+  "default_look": "teal",
+  "montage": {"min": 7, "max": 10, "cut_seconds": 1.0, "planner_range": "0.7–1.2 s"},
+  "body": {"min_cut": 2.0, "max_cut": 4.0, "hold": 5.0},
+  "pacing": "average **3–4 s per cut** across the whole video (excluding the montage, aim 3.2–4.2 s). **Alternate long and short**: short cuts 1.5–2.5 s for b-roll/montage beats, long cuts 5–9 s for speech or establishing shots; never three long cuts in a row; never more than ~5 short cuts in a row.",
+  "chapter_cards": false,
+  "lower_thirds": false,
+  "jl_cuts": false,
+  "speed_ramps": false,
+  "shot_order": false
+}

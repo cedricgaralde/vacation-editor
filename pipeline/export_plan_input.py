@@ -7,13 +7,15 @@ from pathlib import Path
 
 ROOT = Path(os.environ["VLOG_RUN"])          # run folder: analysis/, plans, output/
 src = sys.argv[1]
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import clips as clipnames
 
 
 def clip_when(c):
     """date + clock for ordering: camera-local time from a DJI-style name, else the file's creation time"""
-    m = re.search(r"(20\d{6})_?(\d{6})", c["filename"])
+    m = clipnames.when(c["filename"])
     if m:
-        d, h = m.groups()
+        d, h = m
     else:
         ct = (c.get("creation_time") or "").replace("-", "").replace(":", "")
         if len(ct) < 15:

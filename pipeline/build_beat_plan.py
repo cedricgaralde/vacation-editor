@@ -3,14 +3,18 @@
 every cut boundary on a beat). Footage is only read.
 
 usage: build_beat_plan.py BASE_fixed.json OUT.json [--beat SECONDS]
-  --beat: one music beat (60/BPM); Montage cuts last the whole number of beats nearest 1 s, body cuts whole beats
+  --beat: one music beat (60/BPM); Montage cuts last the whole number of beats nearest the Style's montage
+          cut length, body cuts whole beats within the Style's pacing
 
 Only timing changes: which cuts, their order and the section names come from the edit plan. The one exception is
-the Montage, which is kept at 7–10 cuts: topped up with the trip's best moments when the planner picked fewer
-than 7, trimmed (lowest highlight score first) when it picked more than 10.
+the Montage, which is kept to the Style's size (classic 7–10, cinematic 5–8): topped up with the trip's best
+moments when the planner picked too few, trimmed (lowest highlight score first) when it picked too many.
 """
 import os
 import json, math, re, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import vlog_style
+import clips as clipnames
 from fractions import Fraction
 from pathlib import Path
 
@@ -19,21 +23,23 @@ FPS = Fraction(24000, 1001)
 args = sys.argv[1:]
 base_p, out_p = Path(args[0]), Path(args[1])
 BEAT = float(args[args.index("--beat") + 1]) if "--beat" in args else 0.5
-MONTAGE_MIN, MONTAGE_MAX = 7, 10
+STYLE = vlog_style.load()
+MONTAGE_MIN, MONTAGE_MAX = STYLE["montage"]["min"], STYLE["montage"]["max"]
 
 base = json.loads(base_p.read_text())
 # shot lengths in seconds -> whole beats for this tempo
-MB = max(1, round(1.0 / BEAT))           # montage shot ≈ 1 s
-NMIN = max(1, math.ceil(2.0 / BEAT - 0.01))
-NMAX = max(NMIN, round(4.0 / BEAT))
-NHOLD = max(NMAX, round(5.0 / BEAT))
+BODY = STYLE["body"]
+MB = max(1, round(STYLE["montage"]["cut_seconds"] / BEAT))
+NMIN = max(1, math.ceil(BODY["min_cut"] / BEAT - 0.01))
+NMAX = max(NMIN, round(BODY["max_cut"] / BEAT))
+NHOLD = max(NMAX, round(BODY["hold"] / BEAT))
 VISION = os.environ.get("VLOG_VISION", "claude")
 ana = {c["filename"]: c for c in json.loads((ROOT / f"analysis/clip_analysis_{VISION}.json").read_text())}
 
 def clip_day(f):
     """camera-local date from a DJI-style name (YYYYMMDDhhmmss), else the file's creation date"""
-    m = re.search(r"(20\d{6})_?\d{6}", f)
-    return m.group(1) if m else (ana[f].get("creation_time") or "")[:10]
+    m = clipnames.when(f)
+    return m[0] if m else (ana[f].get("creation_time") or "")[:10]
 
 
 def limits(f):
@@ -70,7 +76,7 @@ def place(c, D, speech):
 
 
 def vision_frames(f):
-    raw = ROOT / "analysis/raw" / f.rsplit(".", 1)[0] / ("vision_claude.json" if VISION == "claude" else "vision.json")
+    raw = ROOT / "analysis/raw" / clipnames.raw_name(f) / ("vision_claude.json" if VISION == "claude" else "vision.json")
     return json.loads(raw.read_text())["frames"] if raw.exists() else []
 
 
@@ -145,6 +151,18 @@ for sec in base["structure"][1:]:
         c = dict(c)
         d = float(c["end"]) - float(c["start"])
         speech = c.get("audio", "ambient") == "speech"
+        if c.get("transition") == "speed_ramp":
+            if STYLE["speed_ramps"] and not speech:      # the source span stays; only its on-screen length is set
+                n = max(NMIN, min(NMAX, round(vlog_style.ramp_target(d) / BEAT)))
+                c["end"] = c["start"] + min(d, vlog_style.ramp_source_max(n * BEAT))
+                ok = ok_range(c["file"], c["start"], c["end"])
+                if ok and (c["end"] - c["start"]) / (n * BEAT) >= vlog_style.RAMP_MIN_GAIN:
+                    c["beats"] = n
+                    nc.append(c)
+                    continue
+                print(f"speed ramp dropped ({'skip zone' if not ok else 'too little movement'}): "
+                      f"{c['file']} {c['start']}-{c['end']}")
+            c["transition"] = "cut"
         if speech:
             n = max(NMIN, math.ceil((d - 0.06) / BEAT))        # never shorter than the dialogue
         else:
@@ -161,10 +179,16 @@ for sec in base["structure"][1:]:
 
 # end on a bar line (4 beats): stretch the last hold, or start it earlier, or shorten it — never into a skip zone
 allc = [c for s in out_secs for c in s["clips"]]
-beats = sum(round((c["end"] - c["start"]) / BEAT) for c in allc)
+def n_beats(c):
+    return c["beats"] if c.get("transition") == "speed_ramp" else round((c["end"] - c["start"]) / BEAT)
+
+
+beats = sum(n_beats(c) for c in allc)
 last = allc[-1]
 pad = (-beats) % 4
-if pad:
+if pad and last.get("transition") == "speed_ramp":
+    last["beats"] += pad
+elif pad:
     lf, ls, le = last["file"], last["start"], last["end"]
     n_last = round((le - ls) / BEAT)
     if ok_range(lf, ls, le + pad * BEAT):
@@ -181,10 +205,13 @@ last["fade_out"] = 2.0
 # ---------- frame-exact boundaries on the beat grid (no accumulated rounding) ----------
 T = 0
 for c in allc:
-    n = round((c["end"] - c["start"]) / BEAT)
+    n = n_beats(c)
     f0, f1 = round(T * BEAT * FPS), round((T + n) * BEAT * FPS)
     c["start"] = round(c["start"], 4)
-    c["end"] = c["start"] + float(Fraction(f1 - f0) / FPS)
+    if c.get("transition") == "speed_ramp":
+        c["timeline"] = float(Fraction(f1 - f0) / FPS)     # on screen; start..end is the source it covers
+    else:
+        c["end"] = c["start"] + float(Fraction(f1 - f0) / FPS)
     c["beats"] = n
     T += n
 
@@ -196,6 +223,6 @@ durs = [c["beats"] * BEAT for c in allc]
 body = [c["beats"] * BEAT for s in out_secs[1:] for c in s["clips"]]
 srt = sorted(body)
 print(f"{out_p}: {len(allc)} cuts, {T} beats = {T*BEAT//60:.0f}:{T*BEAT%60:04.1f}")
-print(f"montage {len(mixed)} × {2*BEAT:.1f}s; body avg {sum(body)/len(body):.2f}s, median {srt[len(srt)//2]:.1f}s, "
+print(f"montage {len(mixed)} × {MB*BEAT:.1f}s; body avg {sum(body)/len(body):.2f}s, median {srt[len(srt)//2]:.1f}s, "
       f"<2.5s {sum(d<2.5 for d in body)}, 2.5-4s {sum(2.5<=d<=4 for d in body)}, >4s {sum(d>4 for d in body)}")
-print("added to montage:", [(c["file"][4:12], c["note"][:40]) for c in extra])
+print("added to montage:", [(clip_day(c["file"]), c["note"][:40]) for c in extra])

@@ -1,0 +1,12 @@
+{
+  "description": "Atmospheric, itinerary-led storytelling: Chapter Cards, J/L-cuts, speed ramps on movement, film look.",
+  "default_look": "film",
+  "montage": {"min": 5, "max": 8, "cut_seconds": 1.5, "planner_range": "1.2–1.8 s"},
+  "body": {"min_cut": 2.5, "max_cut": 4.0, "hold": 5.0},
+  "pacing": "average **about 3.3 s per cut** (excluding the montage, aim 3.0–3.8 s). Let scenery, food and architecture **breathe: 2.5–4 s** each, so viewers feel the atmosphere; establishing shots may hold up to 5 s. Keep **speech tight**: a speech cut is only as long as the line it carries, with no dead air, filler or repeated phrasing. Never three cuts of 5 s or more in a row.",
+  "chapter_cards": true,
+  "lower_thirds": true,
+  "jl_cuts": true,
+  "speed_ramps": true,
+  "shot_order": true
+}
