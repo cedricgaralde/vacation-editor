@@ -5,7 +5,7 @@ then validate with check_plan.py and ask for fixes until it passes (max 3 rounds
 usage: claude_plan.py VISION OUT_PLAN.json [--length "4:00–5:00"]
 Trip notes (optional) come from env VLOG_NOTES_TEXT.
 """
-import collections, json, os, re, subprocess, sys
+import collections, json, os, re, shutil, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -100,14 +100,14 @@ prompt = ((HERE / "planner_prompt.md").read_text()
 
 
 def claude(p):
-    r = subprocess.run(["claude", "-p", p, "--allowedTools", "Read", "Write", "Edit",
+    r = subprocess.run([shutil.which("claude") or "claude", "-p", p, "--allowedTools", "Read", "Write", "Edit",
                         "--permission-mode", "acceptEdits", "--output-format", "text"],
                        cwd=ROOT, capture_output=True, text=True, timeout=3600)
     return r.stdout.strip()
 
 
 def check():
-    r = subprocess.run([sys.executable, "-I", str(HERE / "check_plan.py"), str(out), vision],
+    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(HERE / "check_plan.py"), str(out), vision],
                        capture_output=True, text=True, env=os.environ)
     return r.returncode, r.stdout + r.stderr
 

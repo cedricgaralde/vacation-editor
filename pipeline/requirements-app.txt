@@ -1,0 +1,8 @@
+# What the installed app needs (no CUDA libraries: the app's Setup downloads those on first launch; no openai:
+# the z.ai vision route is command-line only). Locked with hashes in packaging/requirements-app.lock.
+faster-whisper==1.2.1
+ctranslate2==4.9.2
+numpy==2.5.5
+pillow==13.0.0
+keyring==25.7.0
+anthropic==2.18.0

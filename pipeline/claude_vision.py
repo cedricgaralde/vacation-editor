@@ -7,7 +7,7 @@ api = the Anthropic API with ANTHROPIC_API_KEY (the app), images sent directly, 
 usage: claude_vision.py [--batch 15] [--workers 3]
 Needs: analysis/claude_vision_jobs.json (contact_sheets.py).
 """
-import json, os, subprocess, sys
+import json, os, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -108,7 +108,7 @@ def run_batch(k, jobs):
     notes = os.environ.get("VLOG_NOTES_TEXT", "").strip()
     notes = f"\nTrip notes from the filmmaker (use them for location_guess when they fit what you see):\n{notes}\n" if notes else ""
     prompt = PROMPT.format(batch=bp, raw=RAW, notes=notes)
-    r = subprocess.run(["claude", "-p", prompt, "--allowedTools", "Read", "Write",
+    r = subprocess.run([shutil.which("claude") or "claude", "-p", prompt, "--allowedTools", "Read", "Write",
                         "--permission-mode", "acceptEdits", "--output-format", "text"],
                        cwd=ROOT, capture_output=True, text=True, timeout=3600)
     ok = sum(valid(j) for j in jobs)

@@ -170,8 +170,8 @@ def sheet(plan_p, scenes, out):
         print(f"{sc} {c['file'][4:23]} {p}", flush=True)
     img = Image.new("RGB", (len(cols) * (W + PAD) + PAD, LBL + len(rows) * (H + PAD) + PAD), (18, 18, 18))
     d = ImageDraw.Draw(img)
-    f = ImageFont.truetype("/usr/share/fonts/noto/NotoSans-Bold.ttf", 20)
-    fs = ImageFont.truetype("/usr/share/fonts/noto/NotoSans-Regular.ttf", 15)
+    f = ImageFont.truetype(str(Path(__file__).resolve().parent / "fonts" / "NotoSans-Bold.ttf"), 20)
+    fs = ImageFont.truetype(str(Path(__file__).resolve().parent / "fonts" / "NotoSans-Regular.ttf"), 15)
     for j, (name, _, _) in enumerate(cols):
         d.text((PAD + j * (W + PAD) + 8, 4), name, font=f, fill=(235, 235, 235))
     for i, (name, tiles, p) in enumerate(rows):

@@ -1,0 +1,102 @@
+# Builds the installers when a version tag (v0.1.0, …) is pushed, and attaches them to a *draft* GitHub Release:
+# nothing is public until someone reviews the draft and presses Publish.
+#   Linux:   build/VacationEditor-<version>-x86_64.AppImage
+#   Windows: build/VacationEditor-<version>-setup.exe   (assembled on Linux, packed by Inno Setup on Windows)
+# Can also be started by hand (Actions → release → Run workflow) to get the files without a release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04            # older glibc: the playback extension then runs on more distributions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: cache the playback extension's FFmpeg build and downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            app/native/build/ffmpeg-linux
+            build/cache
+          key: linux-${{ hashFiles('app/native/build_gozen.sh', 'packaging/pins.sh', 'packaging/requirements-app.lock') }}
+      - run: packaging/build.sh linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: build/VacationEditor-*-x86_64.AppImage
+          compression-level: 0
+
+  windows-files:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: MinGW-w64 (posix threads, as godot-cpp needs)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq mingw-w64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
+          sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+      - uses: actions/cache@v4
+        with:
+          path: |
+            app/native/build/ffmpeg-windows
+            build/cache
+          key: windows-${{ hashFiles('app/native/build_gozen.sh', 'packaging/pins.sh', 'packaging/requirements-app.lock') }}
+      - run: packaging/build.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-files
+          path: build/windows/VacationEditor
+
+  windows-installer:
+    needs: windows-files
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-files
+          path: build/windows/VacationEditor
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          . ./packaging/windows/version.ps1
+          # the pinned Inno Setup (packaging/pins.sh), checked before it runs
+          $pins = Get-Content packaging/pins.sh -Raw
+          $url = [regex]::Match($pins, 'INNO_URL="([^"]+)"').Groups[1].Value
+          $sha = [regex]::Match($pins, 'INNO_SHA256="([^"]+)"').Groups[1].Value
+          Invoke-WebRequest $url -OutFile innosetup.exe
+          if ((Get-FileHash innosetup.exe -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw "Inno Setup checksum mismatch" }
+          Start-Process innosetup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER','/DIR=C:\InnoSetup' -Wait
+          & C:\InnoSetup\ISCC.exe "/DVERSION=$Version" packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/VacationEditor-*-setup.exe
+          compression-level: 0
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows-installer]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist && sha256sum * > SHA256SUMS.txt && cd ..
+          gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Vacation Editor ${GITHUB_REF_NAME#v}" \
+            --notes-file packaging/release-notes.md

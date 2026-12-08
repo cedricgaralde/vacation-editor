@@ -1,5 +1,13 @@
 # vacation-edit
 
+Turns a trip's clips into a finished travel vlog, on your own computer.
+
+**Vacation Editor**, the desktop app (Windows and Linux, NVIDIA GPU): download it from
+[Releases](https://github.com/cedricgaralde/vacation-editor/releases). See [app/README.md](app/README.md) for the
+app and [packaging/README.md](packaging/README.md) for how the installers are built. MIT-licensed ([LICENSE](LICENSE)).
+
+## Command line
+
 One-command travel-vlog editor: drop clips (and a music track) into `footage/`, run
 
 ```bash

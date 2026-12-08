@@ -1,10 +1,7 @@
 # Python 3.12 venv (uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r pipeline/requirements.txt)
-faster-whisper==1.2.1
-ctranslate2==4.9.2
+-r requirements-app.txt
+# from the repo, the CUDA libraries come from pip (the installed app downloads the same ones in its Setup)
 nvidia-cublas-cu12==12.9.3.13
 nvidia-cudnn-cu12==9.29.0.40
-numpy==2.5.5
-pillow==13.0.0
+# z.ai vision (make_vlog.sh --vision zai)
 openai==3.65.0
-keyring==25.7.0
-anthropic==2.18.0

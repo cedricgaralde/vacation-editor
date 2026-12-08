@@ -159,7 +159,7 @@ def vertical_clips():
 
 # a vertical clip plays full-height in the middle, over an enlarged, blurred, slightly dimmed copy of itself
 VERTICAL_FILL = (f"split[fg][bg];[bg]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},"
-                 f"boxblur=40:3,eq=brightness=-0.07:saturation=0.85[bgb];"
+                 f"gblur=sigma=40,hue=s=0.85:b=-0.7[bgb];"     # LGPL filters (boxblur/eq are GPL-only)
                  f"[fg]scale={W}:{H}:force_original_aspect_ratio=decrease[fgs];"
                  f"[bgb][fgs]overlay=(W-w)/2:(H-h)/2:format=yuv420p10,")
 

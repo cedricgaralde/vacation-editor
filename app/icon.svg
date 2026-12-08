@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Vacation Editor: a low golden-hour sun over the horizon, inside a rounded frame -->
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a2f3a"/>
+      <stop offset="1" stop-color="#1b1e24"/>
+    </linearGradient>
+    <clipPath id="frame"><rect x="16" y="16" width="224" height="224" rx="52"/></clipPath>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#sky)"/>
+  <g clip-path="url(#frame)">
+    <circle cx="128" cy="150" r="56" fill="#e8a85a"/>
+    <rect x="0" y="150" width="256" height="120" fill="#121418"/>
+    <rect x="58" y="168" width="140" height="10" rx="5" fill="#e8a85a" opacity="0.55"/>
+    <rect x="84" y="190" width="88" height="10" rx="5" fill="#e8a85a" opacity="0.3"/>
+  </g>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="none" stroke="#30353f" stroke-width="4"/>
+</svg>

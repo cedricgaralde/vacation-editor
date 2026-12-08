@@ -21,13 +21,16 @@ godot --headless --path app --import
 
 Without it, "Play" opens the vlog in the system's video player instead.
 
-The app finds the engine next to it (`../.venv` and `../pipeline/engine.py`); an installed app sets
-`VACATION_EDITOR_PYTHON` and `VACATION_EDITOR_ENGINE` instead. Its data lives in the system's app-data folder
+From the repo, the app uses `../.venv` and `../pipeline/engine.py`; installed, it uses the `python/` and `pipeline/`
+folders beside its executable (see [packaging/](../packaging/README.md)); `VACATION_EDITOR_PYTHON` and
+`VACATION_EDITOR_ENGINE` override both. Its data lives in the system's app-data folder
 (`~/.local/share/vacation-editor` on Linux); set `VACATION_EDITOR_DATA` to use another one, e.g. for testing.
 Closing the window doesn't stop a vlog that's being made: the engine's worker keeps going in the background.
 
 ## Screens (v1)
 
+- **Setup** (first launch): checks the NVIDIA GPU and driver, and downloads NVIDIA's CUDA libraries and the
+  Whisper model (~4.5 GB, resumable, checksummed). Trips and finished vlogs work meanwhile; making a vlog waits.
 - **Trips**: add a folder of clips (it stays where it is and is only read); notes, music, missing/moved footage.
 - **Vlogs** per trip: a new vlog (style, look, length, options, Claude cost estimate), live progress, cancel,
   render / new plan after review, play, show in folder, try again.
@@ -40,12 +43,12 @@ Closing the window doesn't stop a vlog that's being made: the engine's worker ke
 - **Settings**: Claude through an API key (kept in the system keychain) or Claude Code; encoder; output folder.
 - A first-launch note on what leaves the computer (only what Claude needs, sent to Anthropic).
 
-Coming next: installers; later, changing the plan by hand on the review screen.
+Coming next: changing the plan by hand on the review screen.
 
 ## Screenshots without a person at the screen
 
 ```bash
-godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy|review|player]   (sound is muted)
+godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy|setup|review|player]   (sound is muted)
 ```
 
 ## Third-party

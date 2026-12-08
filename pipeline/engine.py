@@ -24,6 +24,7 @@ itself when something is queued and exits when the queue is empty.
   engine.py runs review ID                        (the edit plan with thumbnails, for the review screen)
   engine.py runs render ID | replan ID | retry ID | cancel ID | remove ID
   engine.py runs watch ID                         (streams progress as JSON lines until the Run stops)
+  engine.py setup status | start | cancel         (first launch: GPU check, download CUDA libraries + Whisper)
   engine.py worker                                (the queue; started automatically)
 """
 import argparse, datetime, json, os, re, secrets, shutil, signal, subprocess, sys, time
@@ -32,7 +33,7 @@ from pathlib import Path
 PIPE = Path(__file__).resolve().parent
 sys.path.insert(0, str(PIPE))
 import clips as clipnames
-import claude_api, orchestrate, vlog_style
+import app_setup, claude_api, orchestrate, runtime, vlog_style
 
 APP = "Vacation Editor"
 KEYRING_SERVICE, KEYRING_USER = "vacation-editor", "anthropic-api-key"
@@ -41,14 +42,7 @@ TERMINAL = {"review", "done", "failed", "cancelled"}
 
 # ---------- where things live ----------
 def data_dir():
-    if os.environ.get("VACATION_EDITOR_DATA"):
-        d = Path(os.environ["VACATION_EDITOR_DATA"])
-    elif sys.platform == "win32":
-        d = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local")) / "VacationEditor"
-    else:
-        d = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "vacation-editor"
-    d.mkdir(parents=True, exist_ok=True)
-    return d
+    return runtime.data_dir()
 
 
 def default_videos_dir():
@@ -67,6 +61,11 @@ def settings():
     if f.exists():
         s.update(json.loads(f.read_text()))
     return s
+
+
+def encoder(s):
+    """the app's own ffmpeg is an LGPL build: it encodes with NVENC only (x264 is GPL)"""
+    return "nvenc" if runtime.bundled_ffmpeg() else s["encoder"]
 
 
 def save_settings(s):
@@ -262,8 +261,18 @@ def run_summary(r):
     return s
 
 
+def _ready_to_make():
+    """a Run needs the GPU and Setup's downloads: say plainly what's missing"""
+    g = app_setup.gpu()
+    if not g["ok"]:
+        raise Fail(g["message"])
+    if not (app_setup.cuda_ready() and app_setup.whisper_ready()):
+        raise Fail("Setup isn't finished: the CUDA libraries and the Whisper model still need downloading")
+
+
 def runs_create(a):
     t = load_trip(a.trip)
+    _ready_to_make()
     if trip_status(t)["status"] == "missing":
         raise Fail(f"the footage of \"{t['name']}\" isn't at {t['folder']} any more: locate the folder first")
     style = a.style or vlog_style.DEFAULT
@@ -308,6 +317,7 @@ def runs_retry(a):
     r = load_run(a.id)
     if r["state"] not in ("failed", "cancelled"):
         raise Fail(f"run is {r['state']}: only failed or cancelled runs can be retried")
+    _ready_to_make()
     return _requeue(r)
 
 
@@ -350,7 +360,7 @@ def runs_review(a):
     env = dict(os.environ, VLOG_RUN=str(rd), VLOG_FOOTAGE=t["folder"], VLOG_VISION="claude", VLOG_STYLE=o["style"],
                VLOG_CHAPTER_CARDS="1" if o["chapter_cards"] else "0", VLOG_NOTES_TEXT=t["notes"])
     styled = rev / "plan_styled.json"
-    p = subprocess.run([sys.executable, "-I", str(PIPE / "apply_style.py"), str(plan), str(styled)],
+    p = subprocess.run([sys.executable, "-I", "-X", "utf8", str(PIPE / "apply_style.py"), str(plan), str(styled)],
                        env=env, capture_output=True, text=True)
     if p.returncode:
         raise Fail("couldn't prepare the review: " + (p.stderr or p.stdout)[-400:])
@@ -435,7 +445,8 @@ def _lock(path):
 def _detached(cmd, log):
     kw = {"stdin": subprocess.DEVNULL, "stdout": log, "stderr": subprocess.STDOUT}
     if sys.platform == "win32":
-        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | 0x00000008    # DETACHED_PROCESS
+        # its own process group, with a hidden console: ffmpeg & co. inherit it instead of each opening a window
+        kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
     else:
         kw["start_new_session"] = True
     return subprocess.Popen(cmd, **kw)
@@ -447,7 +458,7 @@ def ensure_worker():
     probe = _lock(data_dir() / "worker.lock")
     if probe:                                        # nobody is working the queue: start a worker
         probe.close()
-        _detached([sys.executable, "-I", str(Path(__file__).resolve()), "worker"],
+        _detached([sys.executable, "-I", "-X", "utf8", str(Path(__file__).resolve()), "worker"],
                   open(data_dir() / "worker.log", "a"))
 
 
@@ -485,7 +496,7 @@ def worker(a):
         r = queued[0]
         r.update(state="running", started=_now(), message="")
         save_run(r)
-        proc = _detached([sys.executable, "-I", str(Path(__file__).resolve()), "_execute", r["id"]],
+        proc = _detached([sys.executable, "-I", "-X", "utf8", str(Path(__file__).resolve()), "_execute", r["id"]],
                          open(runs_dir() / r["id"] / "engine.log", "a"))
         r["pid"] = proc.pid; save_run(r)
         code = proc.wait()
@@ -515,7 +526,7 @@ def execute(a):
     os.environ["VLOG_VISION_MODEL"], os.environ["VLOG_PLAN_MODEL"] = s["vision_model"], s["plan_model"]
     opts = orchestrate.Options(style=o["style"], look=o["look"], beat=o["beat"], length=o["length"],
                                chapter_cards=o["chapter_cards"], skip_vertical=o["skip_vertical"],
-                               review=o["review"], replan=o["replan"], claude=mode, encoder=s["encoder"],
+                               review=o["review"], replan=o["replan"], claude=mode, encoder=encoder(s),
                                notes=t["notes"], music=t["music"], review_pages=False)
     try:
         res = orchestrate.run(runs_dir() / r["id"], t["folder"], opts, echo=False)
@@ -560,17 +571,12 @@ def estimate(a):
 
 # ---------- info / key / settings ----------
 def info(a):
-    def has(cmd):
-        return bool(shutil.which(cmd))
-    gpu = ""
-    if has("nvidia-smi"):
-        gpu = subprocess.run(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
-                             capture_output=True, text=True).stdout.strip().splitlines()[0:1]
-        gpu = gpu[0] if gpu else ""
     s = settings()
+    g = app_setup.gpu()
     return {"app": APP, "data": str(data_dir()), "videos": s["videos"], "styles": vlog_style.names(),
-            "ffmpeg": has("ffmpeg"), "nvidia_gpu": gpu, "claude_code": has("claude"),
-            "api_key": bool(get_key()), "claude": claude_mode(s), "encoder": s["encoder"]}
+            "ffmpeg": bool(shutil.which("ffmpeg")), "bundled_ffmpeg": bool(runtime.bundled_ffmpeg()),
+            "nvidia_gpu": g["name"], "gpu_ok": g["ok"], "claude_code": bool(shutil.which("claude")),
+            "api_key": bool(get_key()), "claude": claude_mode(s), "encoder": encoder(s)}
 
 
 def key(a):
@@ -639,14 +645,23 @@ def main():
     for name, fn in (("show", lambda a: run_summary(load_run(a.id))), ("render", runs_render),
                      ("replan", runs_replan), ("retry", runs_retry), ("review", runs_review), ("cancel", runs_cancel), ("remove", runs_remove), ("watch", runs_watch)):
         x = ru.add_parser(name); x.add_argument("id"); x.set_defaults(fn=fn)
+    x = sub.add_parser("setup"); x.add_argument("action", choices=["status", "start", "cancel"])
+    x.set_defaults(fn=lambda a: getattr(app_setup, a.action)())
+    sub.add_parser("_setup").set_defaults(fn=lambda a: app_setup.run_setup())
     sub.add_parser("worker").set_defaults(fn=worker)
     x = sub.add_parser("_execute"); x.add_argument("id"); x.set_defaults(fn=execute)
 
     a = p.parse_args()
+    runtime.prepare_env()                            # bundled ffmpeg, CUDA libraries, Whisper model
     try:
         out = a.fn(a)
     except Fail as e:
         print(json.dumps({"ok": False, "error": str(e)}, ensure_ascii=False)); sys.exit(1)
+    except Exception as e:                           # a bug or an unexpected problem: still answer in JSON
+        import traceback
+        traceback.print_exc(file=sys.stderr)
+        print(json.dumps({"ok": False, "error": f"Something went wrong: {type(e).__name__}: {e}"}, ensure_ascii=False))
+        sys.exit(1)
     if out is not None:
         print(json.dumps({"ok": True, "data": out}, ensure_ascii=False))
 

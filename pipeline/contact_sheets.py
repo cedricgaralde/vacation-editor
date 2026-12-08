@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(os.environ["VLOG_RUN"])          # run folder: analysis/, plans, output/
 RAW = ROOT / "analysis" / "raw"
 TW, TH, COLS, PER = 512, 288, 3, 12
-font = ImageFont.truetype("/usr/share/fonts/noto/NotoSans-Bold.ttf", 26)
+font = ImageFont.truetype(str(Path(__file__).resolve().parent / "fonts" / "NotoSans-Bold.ttf"), 26)
 
 jobs = []
 for d in sorted(RAW.iterdir()):

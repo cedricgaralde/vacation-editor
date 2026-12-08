@@ -55,6 +55,8 @@ func _ready() -> void:
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	tv.add_child(_title)
 	_stats = _muted("")
+	_stats.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS   # shortens instead of pushing the buttons off
+	_stats.clip_text = true
 	tv.add_child(_stats)
 	_notes_btn = Button.new()
 	_notes_btn.text = "Planner's notes"

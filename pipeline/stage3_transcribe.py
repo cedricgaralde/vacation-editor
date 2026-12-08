@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Stage 3a: ASR with faster-whisper (large-v3, CUDA). Language auto-detected.
 Gated by volume (-40 dB) and VAD to avoid Whisper hallucinations on ambient audio."""
-import json, os, sys, glob
+import json, os, sys
 from pathlib import Path
 
-# make pip-installed CUDA libs visible to CTranslate2
-import site
-for sp in site.getsitepackages():
-    for lib in glob.glob(os.path.join(sp, "nvidia", "*", "lib")):
-        os.environ["LD_LIBRARY_PATH"] = lib + ":" + os.environ.get("LD_LIBRARY_PATH", "")
-if os.environ.get("_ASR_REEXEC") != "1":
+# make the CUDA libraries visible to CTranslate2 (Setup's download, or the venv's pip-installed ones).
+# Linux reads LD_LIBRARY_PATH only at start, so re-run once with it set; Windows needs the DLL folders added.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import runtime
+if sys.platform == "win32":
+    for lib in runtime.cuda_lib_dirs():
+        os.add_dll_directory(lib)
+        os.environ["PATH"] = lib + os.pathsep + os.environ.get("PATH", "")
+elif os.environ.get("_ASR_REEXEC") != "1":
+    have = os.environ.get("LD_LIBRARY_PATH", "").split(":")
+    os.environ["LD_LIBRARY_PATH"] = ":".join([d for d in runtime.cuda_lib_dirs() if d not in have] + [p for p in have if p])
     os.environ["_ASR_REEXEC"] = "1"
-    os.execv(sys.executable, [sys.executable] + sys.argv)
+    os.execv(sys.executable, [sys.executable] + sys.orig_argv[1:])
 
 import wave
 import numpy as np
@@ -28,7 +33,7 @@ HALLUCINATIONS = ("thank you for watching", "thanks for watching", "subscribe", 
 
 
 def main():
-    model = WhisperModel("large-v3", device="cuda", compute_type="float16")
+    model = WhisperModel(os.environ.get("VLOG_WHISPER_MODEL") or runtime.whisper_model(), device="cuda", compute_type="float16")
     dirs = sorted(d for d in RAW.iterdir() if (d / "meta.json").exists())
     for i, d in enumerate(dirs, 1):
         out = d / "transcript.json"

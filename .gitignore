@@ -1,13 +1,16 @@
 # Allowlist: only the reusable pipeline is versioned.
-# Footage, renders, analysis (transcripts of private conversations), edit plans and the venv stay local.
+# Footage, renders, build output (build/), analysis (transcripts of private conversations), edit plans and the venv stay local.
 /*
 !/.gitignore
 !/README.md
+!/LICENSE
 !/GLOSSARY.md
 !/docs/
 !/make_vlog.sh
 !/pipeline/
 !/app/
+!/packaging/
+!/.github/
 /app/.godot/
 /app/native/build/
 /app/addons/gde_gozen/bin/

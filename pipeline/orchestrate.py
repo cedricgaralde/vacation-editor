@@ -15,7 +15,7 @@ from pathlib import Path
 PIPE = Path(__file__).resolve().parent
 sys.path.insert(0, str(PIPE))
 import clips as clipnames
-import vlog_style
+import runtime, vlog_style
 
 AUDIO = (".mp3", ".m4a", ".wav", ".flac")
 STEPS = [("probe", "Reading the clips"), ("transcribe", "Transcribing speech"), ("vision", "Looking at the footage"),
@@ -93,7 +93,7 @@ class Runner:
 
     def py(self, script, *args, quiet=False, capture=False):
         """run one stage script; stream its output to the log; raise StepFailed on error"""
-        cmd = [sys.executable, "-I", str(PIPE / script), *map(str, args)]
+        cmd = [sys.executable, "-I", "-X", "utf8", str(PIPE / script), *map(str, args)]
         proc = subprocess.Popen(cmd, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                                 encoding="utf-8", errors="replace", bufsize=1)
         out = []
@@ -168,6 +168,7 @@ def check_tools(o):
 
 def run(run_dir, footage, o, echo=True):
     """make (or resume) the vlog of one Run. Returns {"state": "review" | "done", ...}; raises StepFailed."""
+    runtime.prepare_env()                            # bundled ffmpeg, CUDA libraries, Whisper model
     run_dir, footage = Path(run_dir), Path(footage).resolve()
     (run_dir / "analysis" / "raw").mkdir(parents=True, exist_ok=True)
     (run_dir / "output").mkdir(exist_ok=True)
@@ -301,7 +302,7 @@ def _review_pages(r, run_dir, footage, rev, o):
     skill = PIPE.parent / "ai-video-editing-skill" / "scripts"
     if not (skill / "gen_dashboard.py").exists():
         return
-    py = [sys.executable, "-I"]
+    py = [sys.executable, "-I", "-X", "utf8"]
     tmp = rev / "dashboard_tmp"
     ok = subprocess.run(py + [str(skill / "gen_dashboard.py"), "--analysis", str(run_dir / "analysis" / f"clip_analysis_{o.vision}.json"),
                               "--plan", str(rev / "plan_review.json"), "--footage", str(footage), "--out", str(tmp)],

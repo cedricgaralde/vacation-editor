@@ -1,10 +1,12 @@
 """On-screen text for styles that have it: the Chapter Card (a Section's name as it begins) and the Lower Third
 (a small place label inside a Section). Both are full-frame transparent PNGs, composited by render.py with a
 short fade and a few pixels of upward slide. Clean editorial sans-serif, bottom left, soft shadow, no boxes."""
+from pathlib import Path
+
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 W, H = 1920, 1080
-FONTS = "/usr/share/fonts/noto/"
+FONTS = str(Path(__file__).resolve().parent / "fonts") + "/"   # bundled Noto Sans (OFL)
 X = 120                                    # left margin, shared by both, so they line up
 
 

@@ -2,7 +2,7 @@ extends Control
 ## Vacation Editor's main window: Trips on the left; the selected Trip, its notes and its Runs on the right.
 ## Every action is an engine command (EngineClient); Runs that are queued or being made are polled for progress.
 ##
-## Testing: godot --path app -- --screenshot=out.png [--select=0] [--open=new|settings|privacy]
+## Testing: godot --path app -- --screenshot=out.png [--select=0] [--open=new|settings|privacy|setup|review|player]
 
 const STEPS := 8
 const STATE_LABEL := {"queued": "Waiting", "running": "Making", "review": "Ready for review", "done": "Done",
@@ -40,6 +40,9 @@ var _folder_purpose := ""
 var player: PlayerView
 var review: ReviewView
 var review_run := ""
+var setup: SetupView
+var setup_ready := true
+var setup_btn: Button
 
 
 func _ready() -> void:
@@ -53,6 +56,13 @@ func _ready() -> void:
 	var r := eng.run_now(PackedStringArray(["info"]))
 	if r.ok:
 		info = r.data
+		_update_header()
+	var ss := eng.run_now(PackedStringArray(["setup", "status"]))
+	if ss.ok:
+		setup_ready = ss.data.ready
+		setup.show_status(ss.data)
+		if not ss.data.ready or not ss.data.gpu.ok:      # first launch (or no usable GPU): say so up front
+			setup.open()
 		_update_header()
 	var s := eng.run_now(PackedStringArray(["settings"]))
 	refresh_trips(true)
@@ -90,6 +100,9 @@ func _build() -> void:
 	hb.add_child(_spacer())
 	header_status = _muted("")
 	hb.add_child(header_status)
+	setup_btn = _button("Finish setup", func() -> void: setup.open(), true)
+	setup_btn.visible = false
+	hb.add_child(setup_btn)
 	hb.add_child(_button("Settings", func() -> void: _open_settings()))
 
 	var split := HSplitContainer.new()
@@ -152,6 +165,13 @@ func _build() -> void:
 	player = PlayerView.new()
 	player.visible = false
 	add_child(player)
+	setup = SetupView.new()
+	setup.eng = eng
+	setup.visible = false
+	add_child(setup)
+	setup.ready_changed.connect(func(ok: bool) -> void:
+		setup_ready = ok
+		_update_header())
 	_build_dialogs()
 
 
@@ -529,6 +549,9 @@ func _update_trip(args: Array, done_msg := "") -> void:
 
 # ---------- new vlog ----------
 func _open_new_vlog() -> void:
+	if not setup_ready:                      # the CUDA libraries / Whisper model aren't downloaded yet
+		setup.open()
+		return
 	nv.cost.text = "Estimating the Claude cost…"
 	new_dialog.popup_centered(Vector2i(600, 0))
 	eng.run(PackedStringArray(["estimate", "--trip", trip_id]), func(r: Dictionary) -> void:
@@ -584,6 +607,7 @@ func _fill_settings() -> void:
 			return
 		st.mode.selected = ["auto", "api", "cli"].find(r.data.claude)
 		st.encoder.selected = ["nvenc", "x264"].find(r.data.encoder)
+		st.encoder.get_parent().visible = not info.get("bundled_ffmpeg", false)   # installed: NVENC only
 		st.videos.text = "Finished vlogs go to: " + r.data.videos)
 	var key_txt := "API key: saved ✓" if info.get("api_key") else "API key: none saved"
 	key_txt += "   ·   Claude Code: " + ("found on this computer" if info.get("claude_code") else "not installed")
@@ -596,6 +620,7 @@ func _update_header() -> void:
 		c = "not connected — open Settings"
 	var gpu: String = info.get("nvidia_gpu", "")
 	header_status.text = "Claude: %s   ·   %s   " % [c, gpu if gpu != "" else "no NVIDIA GPU found"]
+	setup_btn.visible = not setup_ready
 
 
 # ---------- folders ----------
@@ -740,12 +765,15 @@ func _test_mode() -> void:
 	if shot == "":
 		return
 	privacy_dialog.hide()
+	if open != "setup":
+		setup.visible = false
 	AudioServer.set_bus_mute(0, true)                     # no sound out of someone's speakers during tests
 	await get_tree().create_timer(2.0).timeout           # let trips and runs load
 	match open:
 		"new": _open_new_vlog()
 		"settings": _open_settings()
 		"privacy": privacy_dialog.popup_centered(Vector2i(620, 0))
+		"setup": setup.open()
 		"player":
 			for r in runs:
 				if r.state == "done":

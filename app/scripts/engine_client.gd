@@ -10,12 +10,20 @@ var _threads: Array[Thread] = []
 
 
 func _ready() -> void:
-	# installed app: paths from the environment (set by the launcher); development: the repo next to app/
+	# 1. the environment (tests, custom setups); 2. installed: python/ and pipeline/ beside the app's executable;
+	# 3. development: the repo next to app/
+	var win := OS.get_name() == "Windows"
+	var here := OS.get_executable_path().get_base_dir()
 	var repo := ProjectSettings.globalize_path("res://").path_join("..").simplify_path()
 	python = OS.get_environment("VACATION_EDITOR_PYTHON")
-	if python == "":
-		python = repo.path_join(".venv/Scripts/python.exe" if OS.get_name() == "Windows" else ".venv/bin/python")
 	engine = OS.get_environment("VACATION_EDITOR_ENGINE")
+	var bundled_py := here.path_join("python/python.exe" if win else "python/bin/python3")
+	if python == "" and not OS.has_feature("editor") and FileAccess.file_exists(bundled_py):
+		python = bundled_py
+		if engine == "":
+			engine = here.path_join("pipeline/engine.py")
+	if python == "":
+		python = repo.path_join(".venv/Scripts/python.exe" if win else ".venv/bin/python")
 	if engine == "":
 		engine = repo.path_join("pipeline/engine.py")
 
@@ -48,7 +56,7 @@ func _finish(t: Thread, res: Dictionary, done: Callable) -> void:
 
 
 func _run(args: PackedStringArray, secret: String) -> Dictionary:
-	var full := PackedStringArray(["-I", engine])
+	var full := PackedStringArray(["-I", "-X", "utf8", engine])
 	full.append_array(args)
 	if secret != "":
 		OS.set_environment("VACATION_EDITOR_KEY_IN", secret)
