@@ -9,5 +9,7 @@
 !/pipeline/
 !/app/
 /app/.godot/
+/app/native/build/
+/app/addons/gde_gozen/bin/
 __pycache__/
 *.pyc

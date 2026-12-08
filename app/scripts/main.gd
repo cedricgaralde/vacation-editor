@@ -37,6 +37,7 @@ var music_dialog: FileDialog
 var nv := {}          # new-vlog dialog controls
 var st := {}          # settings dialog controls
 var _folder_purpose := ""
+var player: PlayerView
 var review: ReviewView
 var review_run := ""
 
@@ -148,6 +149,9 @@ func _build() -> void:
 			func() -> void:
 				_act("replan", review_run)
 				review.visible = false))
+	player = PlayerView.new()
+	player.visible = false
+	add_child(player)
 	_build_dialogs()
 
 
@@ -477,7 +481,7 @@ func _run_card(r: Dictionary) -> Control:
 			acts.add_child(_button("Review the plan", _open_review.bind(id, r.name)))
 			acts.add_child(_button("Make a new plan", _act.bind("replan", id)))
 		"done":
-			acts.add_child(_button("Play", func() -> void: OS.shell_open(r.output), true))
+			acts.add_child(_button("Play", _play.bind(r.output, r.name), true))
 			acts.add_child(_button("Show in folder", func() -> void: OS.shell_show_in_file_manager(r.output)))
 			acts.add_child(_button("Review the plan", _open_review.bind(id, r.name)))
 			acts.add_child(_button("Make a new plan", _act.bind("replan", id)))
@@ -485,6 +489,13 @@ func _run_card(r: Dictionary) -> Control:
 			acts.add_child(_button("Try again", _act.bind("retry", id), true))
 			acts.add_child(_button("Remove", _act.bind("remove", id)))
 	return card
+
+
+func _play(path: String, title: String) -> void:
+	if PlayerView.available():
+		player.open(path, title)
+	else:                                    # the playback extension isn't built: use the system's player
+		OS.shell_open(path)
 
 
 func _open_review(id: String, run_name: String) -> void:
@@ -729,11 +740,18 @@ func _test_mode() -> void:
 	if shot == "":
 		return
 	privacy_dialog.hide()
+	AudioServer.set_bus_mute(0, true)                     # no sound out of someone's speakers during tests
 	await get_tree().create_timer(2.0).timeout           # let trips and runs load
 	match open:
 		"new": _open_new_vlog()
 		"settings": _open_settings()
 		"privacy": privacy_dialog.popup_centered(Vector2i(620, 0))
+		"player":
+			for r in runs:
+				if r.state == "done":
+					_play(r.output, r.name)
+					break
+			await get_tree().create_timer(6.0).timeout
 		"review":
 			for r in runs:
 				if r.state in ["review", "done"]:

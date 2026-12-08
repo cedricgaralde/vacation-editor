@@ -11,6 +11,16 @@ uv venv .venv --python 3.12 && uv pip install --python .venv/bin/python -r pipel
 godot --path app
 ```
 
+In-app playback needs the GDE GoZen extension (FFmpeg through a GDExtension; Godot alone only plays Ogg
+Theora). Build it once — about 10 minutes, nothing installed system-wide:
+
+```bash
+app/native/build_gozen.sh      # → app/addons/gde_gozen/ (FFmpeg LGPL, decode-only; see the script's header)
+godot --headless --path app --import
+```
+
+Without it, "Play" opens the vlog in the system's video player instead.
+
 The app finds the engine next to it (`../.venv` and `../pipeline/engine.py`); an installed app sets
 `VACATION_EDITOR_PYTHON` and `VACATION_EDITOR_ENGINE` instead. Its data lives in the system's app-data folder
 (`~/.local/share/vacation-editor` on Linux); set `VACATION_EDITOR_DATA` to use another one, e.g. for testing.
@@ -25,13 +35,21 @@ Closing the window doesn't stop a vlog that's being made: the engine's worker ke
   its length, what it's for (establishing / talking / b-roll), what you'll hear (speech, sound leading in or a
   line running on, music under a speed ramp), vertical clips and anything written on screen. Render or make a
   new plan from there.
+- **Player**: finished vlogs play inside the app (play/pause, seek, time; space toggles), or open in the
+  system's player / show in folder.
 - **Settings**: Claude through an API key (kept in the system keychain) or Claude Code; encoder; output folder.
 - A first-launch note on what leaves the computer (only what Claude needs, sent to Anthropic).
 
-Coming next: in-app playback, installers; later, changing the plan by hand on the review screen.
+Coming next: installers; later, changing the plan by hand on the review screen.
 
 ## Screenshots without a person at the screen
 
 ```bash
-godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy|review]
+godot --path app -- --screenshot=/tmp/main.png [--open=new|settings|privacy|review|player]   (sound is muted)
 ```
+
+## Third-party
+
+- [GDE GoZen](https://github.com/VoylinsGamedevJourney/gde_gozen) (LGPL-2.1), built from source by
+  `native/build_gozen.sh` at a pinned commit; its files in `addons/gde_gozen/` keep their LGPL licence.
+- [FFmpeg](https://ffmpeg.org) 7.1 (LGPL-2.1), linked into the extension, configured without GPL parts.

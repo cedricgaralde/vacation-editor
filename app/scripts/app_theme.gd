@@ -68,6 +68,10 @@ static func build() -> Theme:
 	t.set_color("font_color", "ItemList", TEXT)
 	t.set_color("font_selected_color", "ItemList", TEXT)
 
+	var track := box(RAISED, 3, 0, 3)
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", box(ACCENT, 3, 0, 3))
+	t.set_stylebox("grabber_area_highlight", "HSlider", box(ACCENT.lightened(0.1), 3, 0, 3))
 	t.set_stylebox("background", "ProgressBar", box(BG, 4, 0, 0))
 	t.set_stylebox("fill", "ProgressBar", box(ACCENT, 4, 0, 0))
 	# a trip in the list: name over details, highlighted when chosen
