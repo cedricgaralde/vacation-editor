@@ -7,9 +7,9 @@ user's Videos folder. Runs wait in a queue and are made one at a time by a backg
 itself when something is queued and exits when the queue is empty.
 
   engine.py info
-  engine.py key status | key set (key on stdin) | key delete
+  engine.py key status | key set (key on stdin or in VACATION_EDITOR_KEY_IN) | key delete
   engine.py settings [--claude auto|api|cli] [--encoder nvenc|x264] [--videos DIR]
-                     [--vision-model M] [--plan-model M]
+                     [--vision-model M] [--plan-model M] [--privacy-seen]
   engine.py estimate --trip ID [--run ID]         (rough Claude cost before starting)
   engine.py trips list
   engine.py trips add --folder DIR [--name N] [--notes TEXT] [--music FILE]
@@ -21,7 +21,7 @@ itself when something is queued and exits when the queue is empty.
   engine.py runs create --trip ID [--style S] [--look L] [--length "3:00–4:00"] [--no-beat]
                         [--chapter-cards] [--skip-vertical] [--no-review] [--name N]
   engine.py runs show ID
-  engine.py runs render ID | replan ID | cancel ID | remove ID
+  engine.py runs render ID | replan ID | retry ID | cancel ID | remove ID
   engine.py runs watch ID                         (streams progress as JSON lines until the Run stops)
   engine.py worker                                (the queue; started automatically)
 """
@@ -62,7 +62,7 @@ def default_videos_dir():
 def settings():
     f = data_dir() / "settings.json"
     s = {"claude": "auto", "encoder": "nvenc", "videos": str(default_videos_dir()),
-         "vision_model": "claude-sonnet-5-5", "plan_model": "claude-opus-5-5"}
+         "vision_model": "claude-sonnet-5-5", "plan_model": "claude-opus-5-5", "privacy_seen": False}
     if f.exists():
         s.update(json.loads(f.read_text()))
     return s
@@ -302,6 +302,14 @@ def runs_replan(a):
     return _requeue(r, review=True, replan=True)
 
 
+def runs_retry(a):
+    """run a failed or cancelled Run again with the same options (cached steps are kept)"""
+    r = load_run(a.id)
+    if r["state"] not in ("failed", "cancelled"):
+        raise Fail(f"run is {r['state']}: only failed or cancelled runs can be retried")
+    return _requeue(r)
+
+
 def runs_cancel(a):
     r = load_run(a.id)
     if r["state"] == "queued":
@@ -504,7 +512,7 @@ def info(a):
 def key(a):
     import keyring
     if a.action == "set":
-        k = sys.stdin.read().strip()
+        k = (os.environ.pop("VACATION_EDITOR_KEY_IN", "") or sys.stdin.read()).strip()   # never on the command line
         if not k.startswith("sk-ant-"):
             raise Fail("that doesn't look like an Anthropic API key (they start with sk-ant-)")
         keyring.set_password(KEYRING_SERVICE, KEYRING_USER, k)
@@ -524,6 +532,8 @@ def settings_cmd(a):
         s["encoder"] = a.encoder
     if a.videos:
         s["videos"] = str(Path(a.videos).expanduser().resolve())
+    if a.privacy_seen:
+        s["privacy_seen"] = True
     for k in ("vision_model", "plan_model"):
         if getattr(a, k):
             s[k] = getattr(a, k)
@@ -540,6 +550,7 @@ def main():
     st = sub.add_parser("settings"); st.set_defaults(fn=settings_cmd)
     st.add_argument("--claude", choices=["auto", "api", "cli"]); st.add_argument("--encoder", choices=["nvenc", "x264"])
     st.add_argument("--videos"); st.add_argument("--vision-model"); st.add_argument("--plan-model")
+    st.add_argument("--privacy-seen", action="store_true")
     x = sub.add_parser("estimate"); x.add_argument("--trip", required=True); x.add_argument("--run"); x.set_defaults(fn=estimate)
 
     tr = sub.add_parser("trips").add_subparsers(dest="sub", required=True)
@@ -562,7 +573,7 @@ def main():
         x.add_argument(f, action="store_true")
     x.set_defaults(fn=runs_create)
     for name, fn in (("show", lambda a: run_summary(load_run(a.id))), ("render", runs_render),
-                     ("replan", runs_replan), ("cancel", runs_cancel), ("remove", runs_remove), ("watch", runs_watch)):
+                     ("replan", runs_replan), ("retry", runs_retry), ("cancel", runs_cancel), ("remove", runs_remove), ("watch", runs_watch)):
         x = ru.add_parser(name); x.add_argument("id"); x.set_defaults(fn=fn)
     sub.add_parser("worker").set_defaults(fn=worker)
     x = sub.add_parser("_execute"); x.add_argument("id"); x.set_defaults(fn=execute)

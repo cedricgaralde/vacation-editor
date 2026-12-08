@@ -7,5 +7,7 @@
 !/docs/
 !/make_vlog.sh
 !/pipeline/
+!/app/
+/app/.godot/
 __pycache__/
 *.pyc
