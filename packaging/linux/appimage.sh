@@ -37,5 +37,8 @@ TOOL="$("$ROOT/packaging/fetch.sh" "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256")"
 chmod +x "$TOOL"
 RUNTIME="$("$ROOT/packaging/fetch.sh" "$APPIMAGE_RUNTIME_URL" "$APPIMAGE_RUNTIME_SHA256")"
 # --appimage-extract-and-run: works where FUSE isn't available (CI containers)
-ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream --comp zstd --runtime-file "$RUNTIME" "$APPDIR" "$OUTFILE" >/dev/null
+# build beside it, then rename: works even while the previous AppImage is running ("Text file busy")
+rm -f "$OUTFILE.new"
+ARCH=x86_64 "$TOOL" --appimage-extract-and-run --no-appstream --comp zstd --runtime-file "$RUNTIME" "$APPDIR" "$OUTFILE.new" >/dev/null
+mv -f "$OUTFILE.new" "$OUTFILE"
 echo "built $OUTFILE ($(du -h "$OUTFILE" | cut -f1))"
