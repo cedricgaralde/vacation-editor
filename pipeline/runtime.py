@@ -3,8 +3,9 @@
 - Installed, the app carries its own ffmpeg in <bundle>/ffmpeg/bin (an LGPL build with NVENC); from the repo,
   the system's ffmpeg is used.
 - The CUDA libraries and the Whisper model are too big for the installer: the app's Setup downloads them into
-  <data>/runtime on first launch (see app_setup.py). From the repo, the venv's pip-installed CUDA libraries and
-  the Hugging Face cache are used as before.
+  <data>/runtime on first launch (see app_setup.py), unless this computer already has them: a CUDA 12 cuBLAS and
+  cuDNN 9 installed system-wide (system_cuda()), or the model in the Hugging Face cache. From the repo, the venv's
+  pip-installed CUDA libraries are used as before.
 
 prepare_env() puts all of that on the paths of this process, so every script the engine starts inherits it.
 """
@@ -40,7 +41,8 @@ def bundled_ffmpeg():
 
 
 def cuda_lib_dirs():
-    """folders holding the CUDA libraries: Setup's download first, then any pip-installed ones (the repo's venv)"""
+    """folders holding the CUDA libraries: Setup's download first, then any pip-installed ones (the repo's venv),
+    then a system-wide install that works (system_cuda)"""
     sub = "bin" if WIN else "lib"
     roots = [runtime_dir() / "cuda"]
     try:
@@ -51,7 +53,67 @@ def cuda_lib_dirs():
     found = []
     for root in roots:
         found += sorted(glob.glob(str(root / "nvidia" / "*" / sub)))
+    if not found:
+        found = [d for d in (system_cuda() or []) if d]
     return found
+
+
+# What CTranslate2 (Whisper) loads: cuBLAS from CUDA 12 and cuDNN 9 built for CUDA 12. CUDA 11 or 13 won't do.
+_LIBS = (["cublasLt64_12.dll", "cublas64_12.dll", "cudnn64_9.dll"] if WIN
+         else ["libcublasLt.so.12", "libcublas.so.12", "libcudnn.so.9"])
+_system = False
+
+
+def _system_candidates():
+    """folders where a system-wide CUDA 12 / cuDNN 9 usually is; "" = wherever the system loader finds it"""
+    env = [p for p in os.environ.get("PATH" if WIN else "LD_LIBRARY_PATH", "").split(os.pathsep) if p]
+    if WIN:
+        pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+        cuda = [os.environ[k] for k in sorted(os.environ, reverse=True) if k.upper().startswith("CUDA_PATH_V12")]
+        cuda += sorted(glob.glob(pf + r"\NVIDIA GPU Computing Toolkit\CUDA\v12.*"), reverse=True)
+        dirs = [str(Path(c) / "bin") for c in cuda]
+        dirs += sorted(glob.glob(pf + r"\NVIDIA\CUDNN\v9.*\bin\12.*"), reverse=True)   # cuDNN 9's installer
+        dirs += sorted(glob.glob(pf + r"\NVIDIA\CUDNN\v9.*\bin"), reverse=True)
+        return dirs + env
+    dirs = sorted(glob.glob("/usr/local/cuda-12*/lib64"), reverse=True)
+    dirs += ["/usr/local/cuda/lib64", "/opt/cuda/lib64", "/usr/lib/x86_64-linux-gnu", "/usr/lib64", "/usr/lib"]
+    return [""] + env + dirs
+
+
+def system_cuda():
+    """the folders a system-wide install of the CUDA libraries Whisper needs is in, if it loads and is the right
+    version (None if there's none); [""] = the system's loader finds it by itself"""
+    global _system
+    if _system is not False:
+        return _system
+    import ctypes
+    _system = None
+    where = {}
+    for name in _LIBS:
+        for d in _system_candidates():
+            path = str(Path(d) / name) if d else name
+            if d and not Path(path).is_file():
+                continue
+            try:
+                if WIN:
+                    for dd in set(where.values()) | {d}:
+                        if dd and Path(dd).is_dir():
+                            os.add_dll_directory(dd)
+                lib = ctypes.CDLL(path)
+            except OSError:
+                continue
+            where[name] = d
+            break
+        else:
+            return None
+    try:
+        cudart = lib.cudnnGetCudartVersion()        # the CUDA this cuDNN was built for, e.g. 12080
+    except Exception:
+        return None
+    if cudart // 1000 != 12:
+        return None
+    _system = sorted(set(where.values()), key=lambda d: (d == "", d))
+    return _system
 
 
 def whisper_model():

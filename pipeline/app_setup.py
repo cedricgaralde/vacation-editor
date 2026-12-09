@@ -47,7 +47,8 @@ def cuda_ready():
     # running from the repo: the venv has the CUDA libraries pip-installed
     sub = "bin" if runtime.WIN else "lib"
     names = {Path(d).parts[-2] for d in runtime.cuda_lib_dirs() if Path(d).name == sub}
-    return {"cublas", "cudnn"} <= names
+    # or this computer has them installed system-wide (CUDA 12 + cuDNN 9)
+    return {"cublas", "cudnn"} <= names or runtime.system_cuda() is not None
 
 
 def whisper_ready():
