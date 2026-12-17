@@ -32,7 +32,7 @@ Closing the window doesn't stop a vlog that's being made: the engine's worker ke
 - **Setup** (first launch): checks the NVIDIA GPU and driver, and downloads NVIDIA's CUDA libraries and the
   Whisper model (~4.5 GB, resumable, checksummed). Trips and finished vlogs work meanwhile; making a vlog waits.
 - **Trips**: add a folder of clips (it stays where it is and is only read); notes, music, missing/moved footage.
-- **Vlogs** per trip: a new vlog (style, look, length, options, Claude cost estimate), live progress, cancel,
+- **Vlogs** per trip: a new vlog (style, look or your own .cube LUT, length, options, Claude cost estimate), live progress, cancel,
   render / new plan after review, play, show in folder, try again.
 - **Review**: the edit plan as it will play — every section in order, every cut with a frame from its middle,
   its length, what it's for (establishing / talking / b-roll), what you'll hear (speech, sound leading in or a

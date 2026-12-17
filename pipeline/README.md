@@ -41,6 +41,7 @@ The style's taste is written in `pipeline/styles/NAME/brief.md` (what the planne
 | `--skip-vertical` | leave out clips filmed upright on a phone (default: use them, centred over a blurred copy of themselves; never in the montage or as a section's first shot) |
 | `--chapter-cards` | show each section's name on screen as it begins (off by default; works with either style) |
 | `--look teal\|film\|clean\|none` | colour look (default: the style's — film for cinematic, teal for classic) |
+| `--lut FILE.cube` | your own 3D LUT as the look, copied into the run (`--look custom` reuses it later). It's applied after the per-cut correction, so use a creative LUT made for Rec.709 footage, not a log-to-Rec.709 conversion LUT |
 | `--no-beat` | don't lock cuts to the music's beat (the planner's own timing) |
 | `--length "3:00–4:00"` | target length (default 4–5 min, shorter when there's little footage) |
 | `--review` | stop after the plan and open `runs/NAME/output/review/dashboard.html`; run again with `--run NAME` to render |
@@ -57,6 +58,7 @@ Examples:
 ./make_vlog.sh --notes notes.txt --review --run japan     # analyse + plan, stop for review
 ./make_vlog.sh --run japan                                # …then render it
 ./make_vlog.sh --run japan --look film                    # same edit, warm film look
+./make_vlog.sh --run japan --lut ~/luts/kodak.cube        # same edit, your own LUT
 ./make_vlog.sh --run japan --replan --length "2:00–2:30"  # a shorter cut
 ```
 

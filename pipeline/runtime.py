@@ -122,6 +122,17 @@ def whisper_model():
     return str(d) if (d / ".complete").exists() else "large-v3"
 
 
+def filter_path(p):
+    """a file path as a value inside an ffmpeg filtergraph (lut3d=file=...): Windows drive colons,
+    quotes and commas would otherwise be read as filter syntax. Escaped once for the option, once for the graph."""
+    s = Path(p).as_posix()
+    for c in "\\':":
+        s = s.replace(c, "\\" + c)
+    for c in "\\'[],;":
+        s = s.replace(c, "\\" + c)
+    return s
+
+
 def prepare_env():
     env = os.environ
     sep = os.pathsep

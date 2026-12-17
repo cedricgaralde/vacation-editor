@@ -23,6 +23,34 @@ STEPS = [("probe", "Reading the clips"), ("transcribe", "Transcribing speech"), 
          ("prepare", "Beat grid, style and colour"), ("render", "Rendering"), ("music", "Mixing the music")]
 
 
+LOOKS = ("teal", "film", "clean")
+CUSTOM_LUT = "custom_look.cube"     # inside the Run folder; kept when the analysis is deleted
+
+
+def import_lut(src, run_dir):
+    """check that ffmpeg can use a 3D LUT file, then copy it into the Run as its custom look, so the Run keeps
+    working if the original moves. Raises ValueError with a plain message."""
+    src = Path(src).expanduser()
+    if not src.is_file():
+        raise ValueError(f"LUT file not found: {src}")
+    if src.suffix.lower() != ".cube":
+        raise ValueError(f"{src.name} isn't a .cube LUT (only .cube 3D LUTs are supported)")
+    head = src.read_text(encoding="utf-8", errors="replace")
+    if not re.search(r"^\s*LUT_3D_SIZE\s+\d+", head, re.M):
+        raise ValueError(f"{src.name} isn't a 3D LUT" + (" (it's a 1D LUT)" if "LUT_1D_SIZE" in head else "")
+                         + ": only 3D .cube LUTs (with LUT_3D_SIZE) are supported")
+    r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=gray:s=16x16:d=0.04",
+                        "-vf", f"format=gbrp16le,lut3d=file={runtime.filter_path(src)}", "-frames:v", "1",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    if r.returncode:
+        raise ValueError(f"{src.name} couldn't be read as a 3D LUT: the file looks damaged or isn't a standard .cube")
+    Path(run_dir).mkdir(parents=True, exist_ok=True)
+    dst = Path(run_dir) / CUSTOM_LUT
+    if src.resolve() != dst.resolve():
+        shutil.copyfile(src, dst)
+    return dst
+
+
 class StepFailed(Exception):
     def __init__(self, step, message, tail=""):
         super().__init__(message)
@@ -32,7 +60,8 @@ class StepFailed(Exception):
 @dataclass
 class Options:
     style: str = vlog_style.DEFAULT
-    look: str = ""                  # "" → the style's default; "none" → no look
+    look: str = ""                  # "" → the style's default; "none" → no look; "custom" → the Run's custom_look.cube
+    lut: str = ""                   # a .cube file to import as the "custom" look (copied into the Run)
     beat: bool = True
     length: str = ""                # "3:00–4:00"; "" → automatic
     vision: str = "claude"          # claude | zai
@@ -161,7 +190,7 @@ def check_tools(o):
         problems.append("no Anthropic API key")
     if o.style not in vlog_style.names():
         problems.append(f"unknown style '{o.style}' (have: {', '.join(vlog_style.names())})")
-    if o.look not in ("", "none", "teal", "film", "clean"):
+    if o.look not in ("", "none", "custom", *LOOKS):
         problems.append(f"unknown look '{o.look}'")
     return problems
 
@@ -185,7 +214,16 @@ def _run(r, run_dir, footage, o, p):
     problems = check_tools(o)
     if problems:
         raise StepFailed("setup", "; ".join(problems))
-    look = o.look or vlog_style.load(o.style)["default_look"]
+    if o.lut:
+        if o.look not in ("", "custom"):
+            raise StepFailed("setup", f"choose either a custom LUT or the '{o.look}' look, not both")
+        try:
+            import_lut(o.lut, run_dir)
+        except ValueError as e:
+            raise StepFailed("setup", str(e))
+    look = "custom" if o.lut else (o.look or vlog_style.load(o.style)["default_look"])
+    if look == "custom" and not (run_dir / CUSTOM_LUT).exists():
+        raise StepFailed("setup", "this vlog's custom LUT is missing: start a new vlog with the LUT file")
     n_clips = len(clipnames.find(footage))
     if not n_clips:
         raise StepFailed("setup", f"no .mp4/.mov clips in {footage}")
@@ -277,8 +315,9 @@ def _run(r, run_dir, footage, o, p):
         r.py("mix_bgm.py", rplan.with_name(rplan.stem + "_fixed.json"), out / "final_nobgm.mp4", music, final, *mixopt)
     else:
         shutil.copy2(out / "final_nobgm.mp4", final); p.line("no music file → final.mp4 has the natural sound only")
-    if look != "none" and (run_dir / "luts" / f"{look}.cube").exists():
-        shutil.copy2(run_dir / "luts" / f"{look}.cube", out / f"look_{look}.cube")
+    lut = run_dir / CUSTOM_LUT if look == "custom" else run_dir / "luts" / f"{look}.cube"
+    if look != "none" and lut.exists():
+        shutil.copy2(lut, out / f"look_{look}.cube")
     shutil.rmtree(out / "build", ignore_errors=True)        # per-cut pieces, not needed once final.mp4 is verified
     info = media_info(final)
     p.line(f"\n✔ {final}\n  video {info['video_s']:.2f}s, audio {info['audio_s']:.2f}s, "

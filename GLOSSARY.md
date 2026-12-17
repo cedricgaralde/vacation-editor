@@ -93,5 +93,5 @@ Automatic per-Cut colour adjustment (levels, white balance) toward neutral. It i
 _Avoid_: grade, colour correction (for the Look)
 
 **Look**:
-One creative colour treatment (teal, film, clean) applied over the whole vlog after Correction. Each Style picks a default Look.
+One creative colour treatment (teal, film, clean, or a custom one from the user's own 3D LUT file) applied over the whole vlog after Correction. Each Style picks a default Look. A custom Look's LUT is copied into the Run.
 _Avoid_: grade, LUT, filter

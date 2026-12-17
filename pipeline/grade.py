@@ -13,11 +13,14 @@ import json, subprocess, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import runtime
 
 ROOT = Path(os.environ["VLOG_RUN"])          # run folder: analysis/, plans, output/
 FOOTAGE = Path(os.environ["VLOG_FOOTAGE"])   # read-only
 LUTS = ROOT / "luts"
 LOOKS = {"clean": "Clean & bright", "film": "Warm film", "teal": "Teal & orange"}
+CUSTOM = ROOT / "custom_look.cube"          # Look "custom": a 3D LUT the user imported (orchestrate.import_lut)
 TO_RGB = "scale={w}:{h}:flags=lanczos:in_color_matrix=bt709:in_range=tv,format=gbrp16le"
 
 
@@ -132,10 +135,14 @@ def correction_filter(p):
             f"romax={o[0]:.4f}:gomax={o[1]:.4f}:bomax={o[2]:.4f}")
 
 
+def lut_file(look_name):
+    return CUSTOM if look_name == "custom" else LUTS / f"{look_name}.cube"
+
+
 def grade_chain(p, look_name=None):
     f = correction_filter(p)
     if look_name:
-        f += f",lut3d=file={LUTS / (look_name + '.cube')}:interp=tetrahedral"
+        f += f",lut3d=file={runtime.filter_path(lut_file(look_name))}:interp=tetrahedral"
     return f
 
 
@@ -150,6 +157,8 @@ def sheet(plan_p, scenes, out):
     secs = plan["structure"]
     W, H, PAD, LBL = 384, 216, 6, 30
     cols = [("Original", None, False), ("Corrected", None, True)] + [(LOOKS[k], k, True) for k in LOOKS]
+    if CUSTOM.exists():
+        cols.append(("Custom LUT", "custom", True))
     rows = []
     for sc in scenes:
         si, ci = map(int, sc.split("."))

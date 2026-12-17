@@ -27,7 +27,9 @@ def main():
                    help="editing recipe from pipeline/styles/ (a run remembers its style; changing it needs --replan)")
     a.add_argument("--chapter-cards", action="store_true", help="show each section's name on screen as it begins")
     a.add_argument("--skip-vertical", action="store_true", help="leave out clips filmed upright")
-    a.add_argument("--look", default="", choices=["", "teal", "film", "clean", "none"], help="default: the style's")
+    a.add_argument("--look", default="", choices=["", "teal", "film", "clean", "custom", "none"],
+                   help="default: the style's; custom: the run's imported --lut")
+    a.add_argument("--lut", default="", help="a .cube 3D LUT to use as the look (copied into the run)")
     a.add_argument("--no-beat", action="store_true", help="don't lock cuts to the music's beat")
     a.add_argument("--length", default="", help='target length, e.g. "3:00–4:00" (default: 4–5 min)')
     a.add_argument("--vision", default="claude", choices=["claude", "zai"])
@@ -55,7 +57,7 @@ def main():
     fp.write_text(f"{footage}\n")
     sf.write_text(f"{args.style}\n")
 
-    o = orchestrate.Options(style=args.style, look=args.look, beat=not args.no_beat, length=args.length,
+    o = orchestrate.Options(style=args.style, look=args.look, lut=args.lut, beat=not args.no_beat, length=args.length,
                             vision=args.vision, claude=args.claude, chapter_cards=args.chapter_cards,
                             skip_vertical=args.skip_vertical, encoder=args.encoder, review=args.review,
                             replan=args.replan, notes=Path(args.notes).read_text() if args.notes else "",

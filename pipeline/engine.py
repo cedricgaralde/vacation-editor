@@ -18,7 +18,7 @@ itself when something is queued and exits when the queue is empty.
   engine.py trips delete-analysis ID              (transcripts, plans, caches; keeps finished vlogs)
   engine.py trips remove ID
   engine.py runs list [--trip ID]
-  engine.py runs create --trip ID [--style S] [--look L] [--length "3:00–4:00"] [--no-beat]
+  engine.py runs create --trip ID [--style S] [--look L | --lut FILE.cube] [--length "3:00–4:00"] [--no-beat]
                         [--chapter-cards] [--skip-vertical] [--no-review] [--name N]
   engine.py runs show ID
   engine.py runs review ID                        (the edit plan with thumbnails, for the review screen)
@@ -201,7 +201,7 @@ def trips_delete_analysis(a):
                 raise Fail("a run of this trip is being made: cancel it first")
             d = runs_dir() / r["id"]
             for p in d.iterdir():
-                if p.name != "run.json":
+                if p.name not in ("run.json", orchestrate.CUSTOM_LUT):     # the custom look isn't analysis
                     shutil.rmtree(p) if p.is_dir() else p.unlink()
             r["analysis_deleted"] = True
             _write(d / "run.json", r); n += 1
@@ -278,14 +278,29 @@ def runs_create(a):
     style = a.style or vlog_style.DEFAULT
     if style not in vlog_style.names():
         raise Fail(f"unknown style '{style}'")
+    look = a.look or ""
+    if look not in ("", "none", "custom", *orchestrate.LOOKS):
+        raise Fail(f"unknown look '{look}'")
+    if a.lut and look not in ("", "custom"):
+        raise Fail(f"choose either a custom LUT or the '{look}' look, not both")
+    if look == "custom" and not a.lut:
+        raise Fail("the custom look needs a LUT file (--lut)")
     n = sum(1 for r in all_runs() if r["trip"] == t["id"]) + 1
     rid = f"{t['id']}-{n:02d}-{secrets.token_hex(2)}"
+    if a.lut:                                        # copied into the Run now, so moving the original later is fine
+        look = "custom"
+        (runs_dir() / rid).mkdir()
+        try:
+            orchestrate.import_lut(a.lut, runs_dir() / rid)
+        except ValueError as err:
+            shutil.rmtree(runs_dir() / rid)
+            raise Fail(str(err))
     r = {"id": rid, "trip": t["id"], "name": a.name or f"{t['name']} — {style} {n}", "created": _now(),
          "state": "queued", "queued": _now(),
-         "options": {"style": style, "look": a.look or "", "length": a.length or "", "beat": not a.no_beat,
+         "options": {"style": style, "look": look, "lut_name": Path(a.lut).name if a.lut else "", "length": a.length or "", "beat": not a.no_beat,
                      "chapter_cards": a.chapter_cards, "skip_vertical": a.skip_vertical,
                      "review": not a.no_review, "replan": False}}
-    (runs_dir() / rid).mkdir()
+    (runs_dir() / rid).mkdir(exist_ok=True)
     save_run(r)
     ensure_worker()
     return run_summary(r)
@@ -638,7 +653,7 @@ def main():
     x = ru.add_parser("list"); x.add_argument("--trip")
     x.set_defaults(fn=lambda a: [run_summary(r) for r in all_runs() if not a.trip or r["trip"] == a.trip])
     x = ru.add_parser("create"); x.add_argument("--trip", required=True); x.add_argument("--style")
-    x.add_argument("--look"); x.add_argument("--length"); x.add_argument("--name")
+    x.add_argument("--look"); x.add_argument("--lut"); x.add_argument("--length"); x.add_argument("--name")
     for f in ("--no-beat", "--chapter-cards", "--skip-vertical", "--no-review"):
         x.add_argument(f, action="store_true")
     x.set_defaults(fn=runs_create)

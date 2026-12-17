@@ -5,6 +5,8 @@ extends Control
 ## Testing: godot --path app -- --screenshot=out.png [--select=0] [--open=new|settings|privacy|setup|review|player]
 
 const STEPS := 8
+const LOOK_LUT := 4                    # the Look list's "Custom LUT file…" item
+const LUT_ITEM := "Custom LUT file (.cube)…"
 const STATE_LABEL := {"queued": "Waiting", "running": "Making", "review": "Ready for review", "done": "Done",
 	"failed": "Failed", "cancelled": "Cancelled"}
 
@@ -34,6 +36,7 @@ var settings_dialog: AcceptDialog
 var privacy_dialog: AcceptDialog
 var folder_dialog: FileDialog
 var music_dialog: FileDialog
+var lut_dialog: FileDialog
 var nv := {}          # new-vlog dialog controls
 var st := {}          # settings dialog controls
 var _folder_purpose := ""
@@ -253,6 +256,16 @@ func _build_dialogs() -> void:
 	music_dialog.filters = PackedStringArray(["*.mp3, *.m4a, *.wav, *.flac ; Music"])
 	music_dialog.file_selected.connect(func(p: String) -> void: _update_trip(["--music", p], "Music changed."))
 	add_child(music_dialog)
+	lut_dialog = FileDialog.new()
+	lut_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	lut_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	lut_dialog.use_native_dialog = true
+	lut_dialog.filters = PackedStringArray(["*.cube ; 3D LUT"])
+	lut_dialog.file_selected.connect(_on_lut)
+	lut_dialog.canceled.connect(func() -> void:
+		if nv.lut == "":
+			nv.look.select(0))
+	add_child(lut_dialog)
 
 	# new vlog
 	new_dialog = ConfirmationDialog.new()
@@ -265,7 +278,11 @@ func _build_dialogs() -> void:
 	nvb.add_theme_constant_override("separation", 10)
 	new_dialog.add_child(nvb)
 	nv.style = _option(nvb, "Style", ["Cinematic — atmospheric, sound bridges, speed ramps", "Classic — fast, punchy, no effects"])
-	nv.look = _option(nvb, "Look", ["The style's own", "Warm film", "Teal & orange", "Clean & bright", "No look"])
+	nv.look = _option(nvb, "Look", ["The style's own", "Warm film", "Teal & orange", "Clean & bright", LUT_ITEM, "No look"])
+	nv.lut = ""
+	nv.look.item_selected.connect(func(i: int) -> void:
+		if i == LOOK_LUT:
+			lut_dialog.popup_centered())
 	nv.length = _option(nvb, "Length", ["Automatic (4–5 min, shorter for little footage)", "2–3 min", "3–4 min", "4–5 min", "5–6 min"])
 	nv.beat = _check(nvb, "Cut on the music's beat", true)
 	nv.vertical = _check(nvb, "Use clips filmed upright on a phone", true)
@@ -447,7 +464,9 @@ func _run_card(r: Dictionary) -> Control:
 
 	var o: Dictionary = r.options
 	var bits := [o.style.capitalize()]
-	if o.look != "":
+	if o.look == "custom":
+		bits.append("%s LUT" % o.get("lut_name", "custom"))
+	elif o.look != "":
 		bits.append(o.look + " look")
 	if o.chapter_cards:
 		bits.append("chapter cards")
@@ -563,10 +582,18 @@ func _open_new_vlog() -> void:
 			nv.cost.text = "Uses your Claude Code plan on this computer, so there's no per-vlog bill.")
 
 
+func _on_lut(path: String) -> void:
+	nv.lut = path
+	nv.look.set_item_text(LOOK_LUT, "Custom LUT: " + path.get_file())
+	nv.look.select(LOOK_LUT)
+
+
 func _start_vlog() -> void:
 	var a := PackedStringArray(["runs", "create", "--trip", trip_id, "--style", ["cinematic", "classic"][nv.style.selected]])
-	var look: String = ["", "film", "teal", "clean", "none"][nv.look.selected]
-	if look != "":
+	var look: String = ["", "film", "teal", "clean", "custom", "none"][nv.look.selected]
+	if look == "custom":
+		a.append_array(["--lut", nv.lut])
+	elif look != "":
 		a.append_array(["--look", look])
 	var length: String = ["", "2:00–3:00", "3:00–4:00", "4:00–5:00", "5:00–6:00"][nv.length.selected]
 	if length != "":
