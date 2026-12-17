@@ -28,3 +28,26 @@ git clone https://github.com/znyupup/ai-video-editing-skill.git
 ```
 
 Needs ffmpeg, an NVIDIA GPU, and Claude Code (`claude` CLI) logged in.
+
+## Changelog
+
+### 2026-12-17
+- **Custom LUT look**: pick your own `.cube` 3D LUT as a vlog's colour look (New vlog → Look → "Custom LUT
+  file (.cube)…", or `--lut FILE.cube` on the command line). It's checked, copied into the vlog's folder and
+  applied after the automatic colour correction. Use a creative LUT made for Rec.709 footage.
+- LUT paths are now escaped for ffmpeg, so a Windows drive letter or a comma in a folder name no longer breaks
+  the colour step.
+
+### 2026-12-09
+- Setup uses a CUDA 12 + cuDNN 9 already installed on the system, when it works, instead of downloading it.
+- The AppImage build no longer fails while an older copy of the AppImage is running.
+
+### 2026-12-08
+- **The desktop app, Vacation Editor**: trips, new vlogs with live progress, settings, a review screen for the
+  edit plan, in-app playback, and installers (Linux AppImage, Windows setup) with a first-launch Setup that
+  downloads the CUDA libraries and the Whisper model.
+- The Windows installer is packed on Linux (Inno Setup under Wine) in CI.
+- Editing styles: `cinematic` (the default: J/L-cuts, speed ramps) and `classic`.
+- Phone clips filmed upright are used, centred over a blurred copy of themselves, instead of skipped.
+- Chapter cards are opt-in (`--chapter-cards`).
+- The first version: the one-command travel-vlog pipeline (`make_vlog.sh`).
